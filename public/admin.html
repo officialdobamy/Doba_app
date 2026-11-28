@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Doba staff</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--brown:#2a1a12;--muted:#6b5d55;--soft:#faf6f3;--line:#e6e1dd}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f4f1ee;font-family:Montserrat,system-ui,sans-serif;color:#1c1c1c;font-size:14px}
+button,input,select{font:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #c9a48f;outline-offset:2px}
+header{background:linear-gradient(180deg,#4e3024 0%,#2a1a12 100%);color:#fff;padding:20px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header img{height:24px}
+main{max-width:880px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:20px}
+section{background:#fff;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px}
+h2{margin:0;font-size:17px;font-weight:800}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--muted)}
+input,select{height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;color:#1c1c1c;min-width:0}
+.btn{height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--brown);color:#fff;font-weight:700;cursor:pointer}
+.btn.alt{background:var(--soft);color:var(--brown)}
+.btn:disabled{opacity:.5;cursor:default}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);padding:8px 8px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle}
+.tag{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--muted)}
+.tag.done{background:#e8f1e6;color:#2f5a2a}.tag.cancelled{background:#f4f2f0;color:#8a7d75;text-decoration:line-through}
+.msg{min-height:18px;margin:0;font-size:13px;font-weight:600}
+.msg.bad{color:#a3321c}.msg.good{color:#2f5a2a}
+.empty{color:var(--muted);font-size:13px;margin:0}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<header><img src="/logo.png" alt="Doba"><span style="font-size:13px;font-weight:600;color:#e3cfc2">Staff</span></header>
+<main>
+  <section id="keybox">
+    <h2>Staff key</h2>
+    <form class="row" id="keyform">
+      <label style="flex:1">Admin key<input name="key" type="password" autocomplete="current-password" required></label>
+      <button class="btn" type="submit">Open</button>
+    </form>
+    <p class="msg bad" id="keymsg" role="alert"></p>
+  </section>
+
+  <div id="staff" hidden style="display:grid;gap:20px">
+    <section>
+      <div class="row" style="justify-content:space-between;align-items:center"><h2>Bookings</h2><label>Day<input type="date" id="day"></label></div>
+      <form class="row" id="bookform">
+        <label style="flex:1 1 160px">Barber<select name="barberId" id="barberpick" required></select></label>
+        <label>Hour<select name="hour" id="hourpick"></select></label>
+        <label>Service<select name="service"><option value="haircut">Haircut</option><option value="beard">Beard trim</option><option value="wash">Hair wash</option></select></label>
+        <button class="btn" type="submit">Add booking</button>
+      </form>
+      <p class="msg" id="bookmsg" role="status"></p>
+      <div class="wrap"><table><thead><tr><th>Time</th><th>Barber</th><th>Spot</th><th>Service</th><th>Status</th><th></th></tr></thead><tbody id="bookings"></tbody></table></div>
+      <p class="empty" id="nobookings" hidden>No bookings this day.</p>
+    </section>
+
+    <section>
+      <h2>Payouts</h2>
+      <p class="empty">Run this every two weeks. It pays every barber's balance, plus last month's RM25 allowance to barbers with 20+ orders who didn't claim early. Then send each amount by bank transfer.</p>
+      <div class="row"><button class="btn" type="button" id="runpay">Run payouts</button></div>
+      <p class="msg" id="paymsg" role="status"></p>
+      <div class="wrap"><table hidden id="paytable"><thead><tr><th>Barber</th><th>Bank</th><th>Amount to transfer</th></tr></thead><tbody id="paid"></tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Barbers</h2>
+      <form class="row" id="barberform">
+        <label style="flex:1 1 140px">Name<input name="name" required></label>
+        <label style="flex:1 1 180px">Email<input name="email" type="email" required></label>
+        <label style="flex:1 1 140px">Phone<input name="phone" type="tel" inputmode="tel"></label>
+        <label style="flex:1 1 200px">Bank and account no.<input name="bank" placeholder="Maybank 1234 5678 9012"></label>
+        <label style="flex:1 1 140px">Temporary password<input name="password" type="text" minlength="8" required autocomplete="off"></label>
+        <button class="btn" type="submit">Add barber</button>
+      </form>
+      <p class="msg" id="barbermsg" role="status"></p>
+      <div class="wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Bank</th></tr></thead><tbody id="barbers"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hourLabel = (h) => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM') + ' to ' + ((h + 1) % 12 || 12) + (h + 1 < 12 || h + 1 === 24 ? ' AM' : ' PM');
+let key = (() => { try { return sessionStorage.getItem('doba.admin') || ''; } catch { return ''; } })();
+let barbers = [];
+
+async function api(method, path, body) {
+  const r = await fetch('/api' + path, { method, headers: { 'content-type': 'application/json', 'x-admin-key': key }, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || 'Something went wrong. Try again'); e.status = r.status; throw e; }
+  return data;
+}
+const say = (el, text, good) => { el.textContent = text; el.className = 'msg ' + (good ? 'good' : 'bad'); };
+
+const myToday = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+$('day').value = myToday;
+$('hourpick').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${8 + i}">${hourLabel(8 + i)}</option>`).join('');
+
+async function open() {
+  try {
+    barbers = await api('GET', '/admin/barbers');
+  } catch (e) {
+    say($('keymsg'), e.status === 403 ? 'That key is not right' : e.message);
+    return;
+  }
+  try { sessionStorage.setItem('doba.admin', key); } catch {}
+  $('keybox').hidden = true; $('staff').hidden = false;
+  drawBarbers(); loadBookings();
+}
+
+function drawBarbers() {
+  $('barbers').innerHTML = barbers.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.email)}</td><td>${esc(b.phone || '')}</td><td>${esc(b.bank || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No barbers yet. Add your first one above.</td></tr>';
+  $('barberpick').innerHTML = barbers.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+}
+
+async function loadBookings() {
+  try {
+    const list = await api('GET', '/admin/bookings?date=' + encodeURIComponent($('day').value));
+    $('nobookings').hidden = list.length > 0;
+    $('bookings').innerHTML = list.map((b) => `<tr><td>${hourLabel(b.hour)}</td><td>${esc(b.barber)}</td><td>${esc(b.spot)}</td><td>${esc(b.service)}</td>
+      <td><span class="tag ${esc(b.status)}">${esc(b.status)}</span></td>
+      <td style="white-space:nowrap">${b.status === 'booked' ? `<button class="btn" data-id="${b.id}" data-status="done">Mark done</button> <button class="btn alt" data-id="${b.id}" data-status="cancelled">Cancel</button>` : ''}</td></tr>`).join('');
+  } catch (e) { say($('bookmsg'), e.message); }
+}
+
+$('keyform').addEventListener('submit', (e) => { e.preventDefault(); key = e.target.key.value; open(); });
+$('day').addEventListener('change', loadBookings);
+
+$('bookform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, hour: Number(f.hour.value), service: f.service.value });
+    say($('bookmsg'), 'Booking added', true);
+    loadBookings();
+  } catch (x) { say($('bookmsg'), x.message); }
+});
+
+$('bookings').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-id]');
+  if (!b) return;
+  b.disabled = true;
+  try { await api('POST', '/admin/bookings/status', { id: Number(b.dataset.id), status: b.dataset.status }); say($('bookmsg'), 'Booking updated', true); }
+  catch (x) { say($('bookmsg'), x.message); }
+  loadBookings();
+});
+
+$('barberform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api('POST', '/admin/barbers', { name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), bank: f.bank.value.trim(), password: f.password.value });
+    say($('barbermsg'), `Added ${f.name.value.trim()}. Send them the email and temporary password.`, true);
+    f.reset();
+    barbers = await api('GET', '/admin/barbers'); drawBarbers();
+  } catch (x) { say($('barbermsg'), x.message); }
+});
+
+let armed = false;
+$('runpay').addEventListener('click', async (e) => {
+  const btn = e.target;
+  if (!armed) { armed = true; btn.textContent = 'Tap again to run payouts'; setTimeout(() => { armed = false; btn.textContent = 'Run payouts'; }, 4000); return; }
+  armed = false; btn.disabled = true; btn.textContent = 'Running…';
+  try {
+    const { paid } = await api('POST', '/admin/payouts/run');
+    const byId = Object.fromEntries(barbers.map((b) => [b.id, b]));
+    const due = paid.filter((p) => p.amount > 0);
+    $('paid').innerHTML = due.map((p) => `<tr><td>${esc(byId[p.barberId]?.name || '#' + p.barberId)}</td><td>${esc(byId[p.barberId]?.bank || 'No bank saved')}</td><td><b>RM ${p.amount.toFixed(2)}</b></td></tr>`).join('');
+    $('paytable').hidden = !due.length;
+    say($('paymsg'), due.length ? 'Payouts recorded. Transfer these amounts now.' : 'Nothing to pay right now.', true);
+  } catch (x) { say($('paymsg'), x.message); }
+  btn.disabled = false; btn.textContent = 'Run payouts';
+});
+
+if (key) open();
+</script>
+</body>
+</html>

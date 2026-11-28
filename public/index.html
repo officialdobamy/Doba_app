@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a1a12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Doba">
+<title>Doba</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap">
+<style>
+:root{--ease:cubic-bezier(0.19,1,0.22,1);--brown:#2a1a12;--muted:#6b5d55;--soft:#faf6f3;--line:#e6e1dd;--top:env(safe-area-inset-top);--bot:env(safe-area-inset-bottom)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#ece7e3;font-family:Montserrat,system-ui,sans-serif;color:#1c1c1c;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit}button{cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #c9a48f;outline-offset:2px}
+.noscroll{scrollbar-width:none}.noscroll::-webkit-scrollbar{display:none}
+#app{position:relative;max-width:480px;height:100dvh;margin:0 auto;background:#fff;overflow:hidden}
+.scroll{position:absolute;top:0;left:0;right:0;bottom:calc(60px + var(--bot));overflow-y:auto}
+.ease{transition:background-color 420ms var(--ease),color 420ms var(--ease),transform 420ms var(--ease),box-shadow 420ms var(--ease)}
+.ease:active{transform:scale(0.97)}
+@keyframes rise{from{opacity:0;transform:translateY(21px) scale(0.98)}to{opacity:1;transform:none}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes drop{from{opacity:0;transform:translateY(-8px) scale(0.98)}to{opacity:1;transform:none}}
+@keyframes toast{from{opacity:0;transform:translate(-50%,13px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -4px}}
+.rise{animation:rise 1100ms var(--ease) both}
+.grow{transform-origin:bottom;animation:grow 1100ms var(--ease) both}
+.fill{transform-origin:left;animation:fill 1300ms var(--ease) both}
+.fab{animation:float 3400ms cubic-bezier(0.45,0,0.55,1) infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+
+/* login */
+.login{position:absolute;inset:0;background:linear-gradient(180deg,#57372a 0%,#3a2219 55%,#1e130d 100%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;padding:0 36px}
+.login form{width:100%;max-width:300px;display:flex;flex-direction:column;gap:14px}
+.login label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:#ead9ce}
+.login input{height:48px;border:0;border-radius:16px;padding:0 16px;font-size:16px;color:#1c1c1c;background:#fff}
+.linkbtn{padding:10px 0;border:0;background:none;color:#f5ebe4;font-size:12px;font-weight:600;text-decoration:underline}
+.primary{height:52px;border:0;border-radius:16px;background:#fff;color:var(--brown);font-size:15px;font-weight:800;margin-top:8px}
+.primary:disabled{opacity:.6}
+.err{margin:0;font-size:12px;font-weight:600;color:#ffd9c7;min-height:16px}
+
+/* home */
+.head{background:linear-gradient(180deg,#4e3024 0%,#2a1a12 100%);padding:calc(32px + var(--top)) 16px 28px;display:flex;align-items:center;gap:12px}
+.search{flex:1;display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;height:34px;padding:0 10px;border:0;color:#6b6b6b;font-size:12px;text-align:left}
+.avatar{padding:0;width:34px;height:34px;border-radius:17px;border:2px solid #fff;background:#f3ece7;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;flex-shrink:0}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#f3eeea;border-radius:10px;padding:2px;gap:2px}
+.tabs button{height:30px;border:0;border-radius:8px;background:none;color:#5c5c5c;font-size:12px;font-weight:600}
+.tabs button[aria-selected=true]{background:#fff;color:#1c1c1c;box-shadow:0 1px 3px rgba(42,26,18,.12)}
+.pay{align-self:flex-start;width:168px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;padding:10px 12px 10px 14px;border:1px solid var(--line);border-radius:14px;background:#fff;text-align:left}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tiles button{justify-self:center;width:72px;height:60px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;font-size:11px;font-weight:500}
+.cards{display:flex;gap:12px;overflow-x:auto;padding:12px 48px 28px 16px;scroll-snap-type:x mandatory;scroll-padding:0 16px}
+.card{flex:0 0 280px;scroll-snap-align:center;height:173px;border-radius:18px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 13px 32px rgba(42,26,18,.14),0 2px 6px rgba(42,26,18,.06);background:#fff}
+.card.dark{background:linear-gradient(160deg,#4e3024 0%,#2a1a12 100%);color:#fff}
+.card b{font-size:20px;font-weight:900;line-height:1.1}
+.pill{align-self:flex-start;height:32px;padding:0 16px;border:0;border-radius:16px;background:#1c1c1c;color:#fff;font-size:12px;font-weight:700}
+.dots{display:flex;justify-content:center;gap:6px;margin-top:-12px}
+.dots span{height:6px;width:6px;border-radius:3px;background:#ddd5cf;transition:width 420ms var(--ease),background-color 420ms var(--ease)}
+.dots span.on{width:18px;background:var(--brown)}
+.fabbtn{position:absolute;right:16px;bottom:calc(80px + var(--bot));z-index:12;display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:22px;background:var(--brown);color:#fff;font-size:13px;font-weight:700;box-shadow:0 10px 24px rgba(42,26,18,.3)}
+
+/* nav */
+nav{position:absolute;left:0;right:0;bottom:0;height:calc(60px + var(--bot));padding-bottom:var(--bot);background:#fff;box-shadow:0 -8px 24px rgba(42,26,18,.06);display:grid;grid-template-columns:repeat(5,1fr);align-items:center;z-index:10}
+nav button{background:none;border:0;height:48px;display:flex;align-items:center;justify-content:center;color:#7a7a7a}
+nav button[aria-current]{color:var(--brown)}
+nav .scan{width:52px;height:52px;margin:-22px auto 0;border-radius:26px;background:linear-gradient(180deg,#5a382a 0%,#24160f 100%);color:#fff;box-shadow:0 8px 18px rgba(42,26,18,.35)}
+
+/* portal */
+.phead{position:relative;background:linear-gradient(180deg,#4e3024 0%,#2a1a12 100%);color:#fff;padding:calc(12px + var(--top)) 0 20px;box-shadow:0 13px 32px rgba(42,26,18,.18)}
+.iconbtn{position:absolute;top:calc(12px + var(--top));z-index:2;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#fff}
+.slide{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:14px}
+.slide>div{flex:0 0 100%;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;gap:4px}
+.slide small{font-size:12px;font-weight:500;color:#e3cfc2}
+.slide strong{font-size:30px;font-weight:800;letter-spacing:-.01em}
+.slide em{font-style:normal;font-size:11px;color:#d6b8a4}
+.claimnow{min-height:44px;padding:0 16px;border:0;background:none;color:#fff;font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.claimnow:disabled{text-decoration:none;opacity:.6;cursor:default}
+.grid{padding:20px 16px 12px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:116px 116px;gap:12px}
+.box{border-radius:18px;background:var(--soft);padding:14px;display:flex;flex-direction:column}
+.box h2{margin:0;font-size:11px;font-weight:600;color:var(--muted)}
+.trow{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:600;color:#9a8e86}
+.trow.on{color:#1c1c1c}
+.bar{flex:1;height:8px;border-radius:4px;background:#ebe3dd;overflow:hidden}
+.bar span{display:block;height:100%;border-radius:4px;background:var(--brown)}
+.days{flex:1;display:grid;grid-template-columns:repeat(7,1fr);gap:5px;align-items:end}
+.days div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%}
+.days i{width:100%;min-height:3px;border-radius:3px;background:#c9b3a5}
+.days div:last-child i{background:var(--brown)}
+.days b{font-size:8px;font-weight:600;color:var(--muted)}
+.spotwrap{position:relative;z-index:5;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 16px 0}
+.spotbtn{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:800}
+.menu{position:absolute;top:76px;left:50%;margin-left:-120px;width:240px;background:#fff;border-radius:14px;padding:6px;box-shadow:0 13px 34px rgba(42,26,18,.16),0 2px 6px rgba(42,26,18,.06);display:flex;flex-direction:column;gap:2px;animation:drop 680ms var(--ease) both}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:#fff;text-align:left;font-size:13px}
+.menu button[aria-selected=true]{background:var(--soft);font-weight:700}
+.claim{width:240px;height:46px;border-radius:23px;border:0;background:var(--brown);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 24px rgba(42,26,18,.25)}
+.claim.mine{background:var(--soft);color:var(--brown);box-shadow:none}
+.hours{display:flex;gap:8px;overflow-x:auto;padding:0 16px 4px;scroll-snap-type:x mandatory;scroll-padding:0 16px}
+.hours button{flex:0 0 44px;height:56px;padding:0;scroll-snap-align:start;border-radius:12px;background:#fff;border:1px solid #c9b3a5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.hours button.off{background:#f4f2f0;border-color:#f4f2f0;color:#6f6863;text-decoration:line-through}
+.hours button.booked{background:var(--brown);border-color:var(--brown);color:#fff;cursor:default}
+.hours b{font-size:11px;font-weight:700}.hours small{font-size:9px;font-weight:600;opacity:.8}
+.legend{display:flex;gap:14px;padding:0 16px;font-size:10px;font-weight:600;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:3px}
+
+/* sheet + toast */
+.sheetwrap{position:absolute;inset:0;z-index:20}
+.scrim{position:absolute;inset:0;width:100%;height:100%;border:0;background:rgba(20,12,8,.5);animation:fade 420ms var(--ease) both}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:12px 20px calc(32px + var(--bot));display:flex;flex-direction:column;gap:14px;animation:sheet 680ms var(--ease) both}
+.sheet h2{margin:0;font-size:17px;font-weight:800}.sheet p{margin:0;font-size:13px;line-height:1.5;color:#4a4a4a}
+.sheet .go{height:46px;border:0;border-radius:12px;background:var(--brown);color:#fff;font-size:14px;font-weight:700}
+.sheet .alt{height:44px;border:0;border-radius:12px;background:var(--soft);color:var(--brown);font-size:14px;font-weight:700}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(76px + var(--bot));z-index:30;display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:20px;background:#1c1c1c;color:#fff;font-size:12px;font-weight:600;max-width:calc(100% - 32px);box-shadow:0 8px 24px rgba(0,0,0,.18);animation:toast 680ms var(--ease) both}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted)}
+.loading button{border:0;background:var(--soft);border-radius:12px;height:44px;padding:0 16px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// Doba barber launch: Login > Home > Barber portal. Everything else shows "Upcoming feature".
+const $app = document.getElementById('app');
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rm = (n) => Number(n).toFixed(2);
+const hourLabel = (h) => (h % 12 || 12) + (h < 12 || h === 24 ? ' AM' : ' PM');
+
+let token = store.get('doba.token');
+let state = { view: token ? 'home' : 'login', data: null, pickSpot: null, menu: false, sheet: null, slide: 0 };
+
+async function api(method, path, body) {
+  const r = await fetch('/api' + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/login') { logout(true); throw new Error('Please log in again'); }
+  if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again');
+  return data;
+}
+
+let toastT;
+function toast(msg) {
+  clearTimeout(toastT);
+  document.querySelector('.toast')?.remove();
+  $app.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${esc(msg)}</div>`);
+  toastT = setTimeout(() => document.querySelector('.toast')?.remove(), 2600);
+}
+const soon = () => toast('Upcoming feature');
+
+function go(view) { Object.assign(state, { view, menu: false, sheet: null }); render(); if (view === 'portal') loadPortal(); }
+function logout(silent) { if (!silent && token) api('POST', '/logout').catch(() => {}); token = null; store.set('doba.token', null); state.data = null; go('login'); }
+
+const svg = {
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+  person: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="15" r="7" fill="#a88b7a"/><path d="M5 40c1-9 7-13 15-13s14 4 15 13z" fill="#a88b7a"/></svg>`,
+  chev: (open) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transition:transform 420ms var(--ease);transform:${open ? 'rotate(180deg)' : 'none'}"><path d="M6 9l6 6 6-6"/></svg>`,
+  check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
+};
+const tile = (label, path) => `<button type="button" data-soon><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>${label}</button>`;
+
+function nav(current) {
+  return `<nav aria-label="Main">
+  <button type="button" aria-label="Home" ${current === 'home' ? 'aria-current="page"' : ''} data-go="home"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
+  <button type="button" aria-label="Discover" data-soon><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></button>
+  <div><button type="button" class="scan" aria-label="Scan" data-soon><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M14 14h2v2M20 14v.01M14 20h.01M17 17h3v3"/></svg></button></div>
+  <button type="button" aria-label="Activity" data-soon><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9l4 4v4"/><path d="M8.5 8h5M8.5 12h4"/><circle cx="17" cy="17" r="4"/><path d="M17 15.5V17l1 1"/></svg></button>
+  <button type="button" aria-label="Inbox" data-soon><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg></button>
+</nav>`;
+}
+
+const views = {
+  login: () => `<div class="login">
+  <img src="/logo.png" alt="Doba" style="width:180px;height:auto;display:block">
+  <form id="login" novalidate>
+    <label>Email<input name="email" type="email" autocomplete="username" inputmode="email" placeholder="you@example.com" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="err" role="alert"></p>
+    <div style="display:flex;justify-content:space-between"><button type="button" class="linkbtn" data-soon>Forgot password</button><button type="button" class="linkbtn" data-soon>Sign up</button></div>
+    <button class="primary" type="submit">Log in</button>
+  </form>
+</div>`,
+
+  home: () => `<div class="scroll noscroll">
+  <header class="head">
+    <button type="button" class="search" data-soon><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4a4a4a" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Search barbers, services</button>
+    <button type="button" class="avatar ease" aria-label="Your account" data-sheet="account">${svg.person(29)}</button>
+  </header>
+  <div style="padding:12px 16px 8px;display:flex;flex-direction:column;gap:12px">
+    <div class="tabs" role="tablist" aria-label="Booking mode"><button type="button" role="tab" aria-selected="true">Home Visit</button><button type="button" role="tab" aria-selected="false" data-soon>Campus</button></div>
+    <button type="button" class="pay" data-soon aria-label="Doba Pay, open wallet"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:11px;font-weight:500;color:#6b6b6b">Doba Pay</span><span style="font-size:15px;font-weight:800">RM0.00</span></span>
+      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 9.5 21.5 5.2a2 2 0 0 1 2.5 1.4L24.8 9.5Z" fill="#a8785f"/><rect x="4" y="9" width="24" height="18" rx="4" fill="#4e3024"/><rect x="19" y="15" width="9" height="6" rx="2" fill="#2a1a12"/><circle cx="22.5" cy="18" r="1.2" fill="#e3cfc2"/></svg></button>
+    <div class="tiles">
+      ${tile('Doba Shop', '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9v11h16V9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M10 20v-5h4v5"/>')}
+      ${tile('House Call', '<path d="M3 10.5L12 3l9 7.5V21H3z"/><circle cx="12" cy="12" r="2.2"/><path d="M8.5 18a3.5 3.5 0 0 1 7 0"/>')}
+      ${tile('Haircut', '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88"/><path d="M14.47 14.48L20 20"/><path d="M8.12 8.12L12 12"/>')}
+      ${tile('Hair Wash', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>')}
+      ${tile('Beard Trim', '<path d="M5 7c0 8 3 13 7 13s7-5 7-13"/><path d="M9 14c1 .8 2 1.2 3 1.2s2-.4 3-1.2"/>')}
+      ${tile('Treatment', '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>')}
+      ${tile('Promos', '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.3"/>')}
+      ${tile('More', '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.4"/>')}
+    </div>
+  </div>
+  <section aria-label="News and offers">
+    <div class="cards noscroll" id="cards">
+      <div class="card"><b style="text-transform:uppercase">Fresh cut.<br>At your door.</b><button type="button" class="pill" data-soon>Book now</button></div>
+      <div class="card dark"><span style="font-size:11px;font-weight:700;letter-spacing:.08em;color:#e3cfc2">NEW</span><b>Campus is live<br>at UiTM Puncak Alam</b><button type="button" class="pill" style="background:#fff;color:#2a1a12" data-soon>See spots</button></div>
+      <div class="card"><b>Become a<br>Doba barber</b><button type="button" class="pill" style="background:none;color:#1c1c1c;border:1px solid #1c1c1c" data-soon>Apply to join</button></div>
+    </div>
+    <div class="dots" aria-hidden="true">${[0, 1, 2].map((i) => `<span class="${i === state.slide ? 'on' : ''}"></span>`).join('')}</div>
+  </section>
+  <div style="height:72px"></div>
+</div>
+<button type="button" class="fabbtn fab" data-go="portal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88"/><path d="M14.47 14.48L20 20"/><path d="M8.12 8.12L12 12"/></svg>Barber portal</button>
+${nav('home')}`,
+
+  portal: () => {
+    const d = state.data;
+    if (!d) return `<div class="loading" id="ploading">${state.error ? `<div style="display:flex;flex-direction:column;align-items:center;gap:12px"><span>${esc(state.error)}</span><button type="button" data-retry>Try again</button></div>` : 'Loading your portal…'}</div>${nav('portal')}`;
+    const pick = d.spots.find((s) => s.id === state.pickSpot) || d.spots[0];
+    const mine = pick.id === d.claimedSpot;
+    const orders = d.ordersThisMonth;
+    const tierRows = d.tiers.map((t, i) => {
+      const to = t.to ?? t.from + 9, span = to - t.from + 1;
+      const done = Math.max(0, Math.min(span, orders - t.from + 1));
+      return `<div class="trow ${t.number === d.tier.number ? 'on' : ''}"><span style="width:18px">T${t.number}</span><span class="bar"><span class="fill" style="width:${Math.round(done / span * 100)}%;animation-delay:${i * 89}ms"></span></span><span style="width:38px;text-align:right">RM${rm(t.rate)}</span></div>`;
+    }).join('');
+    const max = Math.max(1, ...d.ordersPerDay.map((x) => x.orders));
+    const days = d.ordersPerDay.map((x, i) => `<div><i class="grow" style="height:${Math.round(x.orders / max * 100)}%;animation-delay:${i * 55}ms"></i><b>${'SMTWTFS'[new Date(x.date + 'T00:00:00Z').getUTCDay()]}</b></div>`).join('');
+    const open = d.hours.filter((h) => h.status === 'open').length, booked = d.hours.filter((h) => h.status === 'booked').length;
+    const bonus = d.allowance.forfeited ? 'RM25 allowance skipped this month' : d.allowance.needed ? `${d.allowance.needed} cuts to RM25 allowance` : 'RM25 allowance unlocked';
+    return `<div class="scroll noscroll">
+  <header class="phead">
+    <button type="button" class="iconbtn" style="left:6px" aria-label="Back to Home" data-go="home">${svg.back}</button>
+    <div style="display:flex;justify-content:center;padding-top:16px"><span class="avatar" style="width:52px;height:52px;border-radius:26px">${svg.person(44)}</span></div>
+    <div class="slide noscroll">
+      <div><small>Your payout</small><strong>RM ${rm(d.payout)}</strong><em>Paid out every two weeks</em></div>
+      <div><small>You earn per haircut</small><strong>RM ${rm(d.tier.haircutRate)}</strong><em>Tier ${d.tier.number} · resets monthly</em></div>
+    </div>
+    <div style="display:flex;justify-content:center;margin-top:8px"><button type="button" class="claimnow ease" data-sheet="cashout" ${d.payout > 0 ? '' : 'disabled'}>Claim now</button></div>
+  </header>
+  <div class="grid">
+    <section class="box rise" style="grid-row:1/3;gap:10px" aria-label="Tier progress">
+      <div style="display:flex;flex-direction:column;gap:2px"><h2>Tier progress</h2><span style="font-size:17px;font-weight:800">Tier ${d.tier.number}</span></div>
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between">${tierRows}</div>
+      <span style="font-size:11px;font-weight:600;color:#4e3024">${bonus}</span>
+    </section>
+    <section class="box rise" style="animation-delay:89ms;justify-content:space-between"><h2>Cuts this month</h2><span style="font-size:34px;font-weight:800;line-height:1">${orders}</span></section>
+    <section class="box rise" style="animation-delay:144ms;padding:12px 14px;gap:8px"><h2>Orders per day</h2><div class="days" role="img" aria-label="Orders, last 7 days: ${d.ordersPerDay.map((x) => x.orders).join(', ')}">${days}</div></section>
+  </div>
+  <div class="spotwrap">
+    <span id="spot-label" style="font-size:11px;font-weight:600;color:var(--muted)">Your spot today</span>
+    <button type="button" class="spotbtn ease" data-menu aria-haspopup="listbox" aria-expanded="${state.menu}" aria-labelledby="spot-label">${esc(pick.name)} ${svg.chev(state.menu)}</button>
+    ${state.menu ? `<div class="menu" role="listbox" aria-label="Campus spots"><span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--muted);padding:8px 12px 4px">UITM PUNCAK ALAM</span>
+      ${d.spots.map((s) => `<button type="button" role="option" aria-selected="${s.id === pick.id}" data-pick="${esc(s.id)}"><span style="flex:1">${esc(s.name)}</span><span style="font-size:10px;font-weight:700;color:${s.mine ? '#4e3024' : '#8a7d75'}">${s.mine ? 'Yours today' : s.taken ? 'Taken' : 'Open'}</span></button>`).join('')}</div>` : ''}
+  </div>
+  <div style="display:flex;justify-content:center;padding:12px 16px 20px">
+    <button type="button" class="claim ease ${mine ? 'mine' : ''}" data-claim aria-pressed="${mine}" ${!mine && pick.taken ? 'disabled style="opacity:.5"' : ''}>${mine ? svg.check + esc(pick.name) + ' is yours today' : pick.taken ? esc(pick.name) + ' is taken today' : (d.claimedSpot ? 'Move here: claim ' : 'Claim ') + esc(pick.name) + (d.claimedSpot ? '' : ' for today')}</button>
+  </div>
+  <section aria-labelledby="slots-title" style="padding:0 0 24px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 16px"><h2 id="slots-title" style="margin:0;font-size:13px;font-weight:700">Your hours today</h2><span style="font-size:11px;color:var(--muted)">${open} open · ${booked} booked</span></div>
+    <div class="hours noscroll">${d.hours.map((h) => `<button type="button" class="ease ${h.status === 'open' ? '' : h.status}" data-hour="${h.hour}" data-status="${h.status}" ${h.status === 'booked' ? 'aria-disabled="true"' : `aria-pressed="${h.status === 'open'}"`} aria-label="${hourLabel(h.hour)}, ${h.status}"><b>${h.hour % 12 || 12}</b><small>${h.hour < 12 ? 'AM' : 'PM'}</small></button>`).join('')}</div>
+    <div class="legend" aria-hidden="true"><span><i style="background:#fff;border:1px solid #c9b3a5"></i>Open</span><span><i style="background:#f4f2f0"></i>Off</span><span><i style="background:#2a1a12"></i>Booked</span></div>
+  </section>
+</div>
+${nav('portal')}`;
+  },
+};
+
+const sheets = {
+  cashout: () => `<h2 id="sheet-title">Claim RM ${rm(state.data.payout)} now?</h2><p>Instant claims skip this month's RM25 allowance. Wait for the usual payday to keep it.</p>
+    <button type="button" class="go ease" data-cashout>Claim RM ${rm(state.data.payout)}</button><button type="button" class="alt ease" data-close>Wait for payday</button>`,
+  account: () => `<h2 id="sheet-title">${esc(store.get('doba.name') || 'Your account')}</h2>
+    <button type="button" class="go ease" data-logout>Log out</button><button type="button" class="alt ease" data-close>Close</button>`,
+};
+
+function render() {
+  $app.innerHTML = views[state.view]() + (state.sheet ? `<div class="sheetwrap"><button type="button" class="scrim" aria-label="Close" data-close></button>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div style="width:40px;height:4px;border-radius:2px;background:#ddd5cf;align-self:center"></div>${sheets[state.sheet]()}</div></div>` : '');
+  document.getElementById('cards')?.addEventListener('scroll', (e) => {
+    const i = Math.round(e.target.scrollLeft / 292);
+    if (i !== state.slide) { state.slide = i; document.querySelectorAll('.dots span').forEach((s, j) => s.classList.toggle('on', j === i)); }
+  }, { passive: true });
+  if (state.sheet) document.querySelector('.sheet button')?.focus();
+}
+
+async function loadPortal() {
+  state.error = null;
+  try {
+    state.data = await api('GET', '/portal');
+    if (!state.data.spots.some((s) => s.id === state.pickSpot)) state.pickSpot = state.data.claimedSpot || state.data.spots[0].id;
+  } catch (e) { state.error = e.message; }
+  if (state.view === 'portal') render();
+}
+
+let busy = false;
+async function act(fn) {
+  if (busy) return;
+  busy = true;
+  try { await fn(); } catch (e) { toast(e.message); } finally { busy = false; }
+}
+
+$app.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('[type=submit]'), err = f.querySelector('#err');
+  const email = f.email.value.trim(), password = f.password.value;
+  if (!email || !password) { err.textContent = 'Enter your email and password'; return; }
+  btn.disabled = true; btn.textContent = 'Logging in…'; err.textContent = '';
+  api('POST', '/login', { email, password }).then((r) => {
+    token = r.token; store.set('doba.token', token); store.set('doba.name', r.name); go('home');
+  }).catch((x) => { err.textContent = x.message; btn.disabled = false; btn.textContent = 'Log in'; });
+});
+
+$app.addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t || t.disabled) return;
+  const ds = t.dataset;
+  if ('soon' in ds) return soon();
+  if (ds.go) return go(ds.go);
+  if ('retry' in ds) { render(); return loadPortal(); }
+  if (ds.sheet) { state.sheet = ds.sheet; return render(); }
+  if ('close' in ds) { state.sheet = null; return render(); }
+  if ('logout' in ds) return logout();
+  if ('menu' in ds) { state.menu = !state.menu; return render(); }
+  if (ds.pick) { state.pickSpot = ds.pick; state.menu = false; return render(); }
+  if ('claim' in ds) return act(async () => {
+    const mine = state.pickSpot === state.data.claimedSpot;
+    await api('POST', mine ? '/spots/release' : '/spots/claim', mine ? {} : { spot: state.pickSpot });
+    toast(mine ? 'Spot released' : 'Spot claimed for today');
+    await loadPortal();
+  });
+  if (ds.hour) {
+    if (ds.status === 'booked') return toast('A customer booked this hour');
+    return act(async () => {
+      const h = state.data.hours.find((x) => x.hour === Number(ds.hour));
+      await api('PUT', '/availability', { hour: h.hour, open: h.status === 'off' });
+      h.status = h.status === 'off' ? 'open' : 'off';
+      render();
+    });
+  }
+  if ('cashout' in ds) return act(async () => {
+    const r = await api('POST', '/payout/claim');
+    state.sheet = null;
+    await loadPortal();
+    toast(`RM ${rm(r.amount)} is on its way to you`);
+  });
+});
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.sheet || state.menu)) { state.sheet = null; state.menu = false; render(); } });
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+</script>
+</body>
+</html>
