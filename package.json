@@ -1,0 +1,7 @@
+{
+  "name": "doba-app",
+  "private": true,
+  "description": "Doba barber app and API",
+  "engines": { "node": ">=22.5" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
+}
