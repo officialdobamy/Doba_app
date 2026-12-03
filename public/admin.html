@@ -53,6 +53,9 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle
       <form class="row" id="bookform">
         <label style="flex:1 1 160px">Barber<select name="barberId" id="barberpick" required></select></label>
         <label>Time<select name="time" id="hourpick"></select></label>
+        <label>Customer<input name="customerName" required></label>
+        <label>Spot<select name="spotId" id="spotpick"></select></label>
+        <label>Status<select name="status"><option value="">Live (checks the slot)</option><option value="complete">Complete (past job)</option><option value="no_show">No-show</option><option value="cancelled">Cancelled</option></select></label>
         <button class="btn" type="submit">Add booking</button>
       </form>
       <p class="msg" id="bookmsg" role="status"></p>
@@ -121,7 +124,14 @@ async function open() {
   }
   try { sessionStorage.setItem('doba.admin', key); } catch {}
   $('keybox').hidden = true; $('staff').hidden = false;
-  drawBarbers(); loadBookings(); loadPayouts();
+  drawBarbers(); loadSpots(); loadBookings(); loadPayouts();
+}
+
+async function loadSpots() {
+  try {
+    const spots = await api('GET', '/admin/spots');
+    $('spotpick').innerHTML = spots.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  } catch (e) { say($('bookmsg'), e.message); }
 }
 
 function drawBarbers() {
@@ -147,8 +157,12 @@ $('bookform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   try {
-    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, time: f.time.value });
-    say($('bookmsg'), 'Booking added', true);
+    const body = { barberId: Number(f.barberId.value), date: $('day').value, time: f.time.value, customerName: f.customerName.value.trim(), spotId: Number(f.spotId.value) || undefined };
+    if (f.status.value) body.status = f.status.value;
+    await api('POST', '/admin/bookings', body);
+    say($('bookmsg'), 'Booking saved', true);
+    f.customerName.value = '';
+    loadPayouts();
     loadBookings();
   } catch (x) { say($('bookmsg'), x.message); }
 });

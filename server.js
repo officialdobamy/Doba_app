@@ -201,9 +201,22 @@ function createApp(adminKey) {
       return rows.map((o) => ({ id: o.id, barberId: o.barber_id, barber: o.barbers?.name, spot: o.spots?.name,
         date: o.date, time: timeOf(o.slot_start), status: o.status, customerName: o.customer_name, telegramName: o.telegram_name }));
     },
+    'GET /admin/spots': () => sb('GET', 'spots', { query: { select: 'id,name', order: 'id' } }),
     'POST /admin/bookings': async ({ body }) => {
       const { barberId, date, time, customerName, customerPhone } = body;
       need(validDate(date) && validSlot(time) && customerName, 400, 'Send barberId, date, time (08:00-23:30), customerName');
+      // Past or manual entry: record the booking with the status you choose (complete, no_show, cancelled).
+      if (body.status) {
+        need(['complete', 'no_show', 'cancelled'].includes(body.status), 400, 'status must be complete, no_show or cancelled');
+        const spotId = Number(body.spotId) || (await sb('GET', 'barbers', { query: { id: `eq.${barberId}`, select: 'spot_id' } }))[0]?.spot_id;
+        need(spotId, 400, 'Choose a spot');
+        const [o] = await sb('POST', 'orders', { prefer: 'return=representation', body: {
+          spot_id: spotId, barber_id: Number(barberId), date, slot_start: time, slot_end: slotEnd(time),
+          customer_name: String(customerName), customer_phone: customerPhone ? String(customerPhone) : null,
+          status: 'confirmed', telegram_name: 'staff entry' } });
+        await rpc('set_order_status', { p_order_id: o.id, p_status: body.status });
+        return { id: o.id, status: body.status };
+      }
       const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${barberId}`, date: `eq.${date}`, select: 'spot_id' } });
       need(claim, 409, 'Barber has not claimed a spot that day');
       const result = await rpc('book_order', { p_barber: barberId, p_spot: claim.spot_id, p_date: date,
