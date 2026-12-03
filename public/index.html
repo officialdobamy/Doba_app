@@ -131,7 +131,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch { re
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rm = (n) => Number(n).toFixed(2);
-const hourLabel = (h) => (h % 12 || 12) + (h < 12 || h === 24 ? ' AM' : ' PM');
+const hourLabel = (t) => { const [h, m] = t.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
 
 let token = store.get('doba.token');
 let state = { view: token ? 'home' : 'login', data: null, pickSpot: null, menu: false, sheet: null, slide: 0 };
@@ -265,7 +265,7 @@ ${nav('home')}`,
   </div>
   <section aria-labelledby="slots-title" style="padding:0 0 24px;display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 16px"><h2 id="slots-title" style="margin:0;font-size:13px;font-weight:700">Your hours today</h2><span style="font-size:11px;color:var(--muted)">${open} open · ${booked} booked</span></div>
-    <div class="hours noscroll">${d.hours.map((h) => `<button type="button" class="ease ${h.status === 'open' ? '' : h.status}" data-hour="${h.hour}" data-status="${h.status}" ${h.status === 'booked' ? 'aria-disabled="true"' : `aria-pressed="${h.status === 'open'}"`} aria-label="${hourLabel(h.hour)}, ${h.status}"><b>${h.hour % 12 || 12}</b><small>${h.hour < 12 ? 'AM' : 'PM'}</small></button>`).join('')}</div>
+    <div class="hours noscroll">${d.hours.map((h) => `<button type="button" class="ease ${h.status === 'open' ? '' : h.status}" data-time="${h.time}" data-status="${h.status}" ${h.status === 'booked' ? 'aria-disabled="true"' : `aria-pressed="${h.status === 'open'}"`} aria-label="${hourLabel(h.time)}, ${h.status}"><b>${Number(h.time.slice(0, 2)) % 12 || 12}:${h.time.slice(3)}</b><small>${Number(h.time.slice(0, 2)) < 12 ? 'AM' : 'PM'}</small></button>`).join('')}</div>
     <div class="legend" aria-hidden="true"><span><i style="background:#fff;border:1px solid #c9b3a5"></i>Open</span><span><i style="background:#f4f2f0"></i>Off</span><span><i style="background:#2a1a12"></i>Booked</span></div>
   </section>
 </div>
@@ -335,11 +335,11 @@ $app.addEventListener('click', (e) => {
     toast(mine ? 'Spot released' : 'Spot claimed for today');
     await loadPortal();
   });
-  if (ds.hour) {
-    if (ds.status === 'booked') return toast('A customer booked this hour');
+  if (ds.time) {
+    if (ds.status === 'booked') return toast('A customer booked this time');
     return act(async () => {
-      const h = state.data.hours.find((x) => x.hour === Number(ds.hour));
-      await api('PUT', '/availability', { hour: h.hour, open: h.status === 'off' });
+      const h = state.data.hours.find((x) => x.time === ds.time);
+      await api('PUT', '/availability', { time: h.time, open: h.status === 'off' });
       h.status = h.status === 'off' ? 'open' : 'off';
       render();
     });

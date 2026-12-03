@@ -52,7 +52,7 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle
       <div class="row" style="justify-content:space-between;align-items:center"><h2>Bookings</h2><label>Day<input type="date" id="day"></label></div>
       <form class="row" id="bookform">
         <label style="flex:1 1 160px">Barber<select name="barberId" id="barberpick" required></select></label>
-        <label>Hour<select name="hour" id="hourpick"></select></label>
+        <label>Time<select name="time" id="hourpick"></select></label>
         <button class="btn" type="submit">Add booking</button>
       </form>
       <p class="msg" id="bookmsg" role="status"></p>
@@ -94,7 +94,8 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const hourLabel = (h) => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM') + ' to ' + ((h + 1) % 12 || 12) + (h + 1 < 12 || h + 1 === 24 ? ' AM' : ' PM');
+const timeLabel = (t) => { const [h, m] = t.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
+const hourLabel = (t) => timeLabel(t);
 let key = (() => { try { return sessionStorage.getItem('doba.admin') || ''; } catch { return ''; } })();
 let barbers = [];
 
@@ -108,7 +109,8 @@ const say = (el, text, good) => { el.textContent = text; el.className = 'msg ' +
 
 const myToday = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 $('day').value = myToday;
-$('hourpick').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${8 + i}">${hourLabel(8 + i)}</option>`).join('');
+const slotTimes = Array.from({ length: 32 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+$('hourpick').innerHTML = slotTimes.map((t) => `<option value="${t}">${timeLabel(t)}</option>`).join('');
 
 async function open() {
   try {
@@ -132,7 +134,7 @@ async function loadBookings() {
   try {
     const list = await api('GET', '/admin/bookings?date=' + encodeURIComponent($('day').value));
     $('nobookings').hidden = list.length > 0;
-    $('bookings').innerHTML = list.map((b) => `<tr><td>${hourLabel(b.hour)}</td><td>${esc(b.barber)}</td><td>${esc(b.spot)}</td>
+    $('bookings').innerHTML = list.map((b) => `<tr><td>${timeLabel(b.time)}</td><td>${esc(b.barber)}</td><td>${esc(b.spot)}</td>
       <td><span class="tag ${esc(b.status)}">${esc(b.status)}</span></td>
       <td style="white-space:nowrap">${b.status === 'confirmed' ? `<button class="btn" data-id="${b.id}" data-status="complete">Complete</button> <button class="btn alt" data-id="${b.id}" data-status="no_show">No-show</button> <button class="btn alt" data-id="${b.id}" data-status="cancelled">Cancel</button>` : ''}</td></tr>`).join('');
   } catch (e) { say($('bookmsg'), e.message); }
@@ -145,7 +147,7 @@ $('bookform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   try {
-    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, hour: Number(f.hour.value) });
+    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, time: f.time.value });
     say($('bookmsg'), 'Booking added', true);
     loadBookings();
   } catch (x) { say($('bookmsg'), x.message); }

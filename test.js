@@ -2,7 +2,7 @@
 // Pure rules only. Booking, payout and portal rules live in Supabase and are tested there.
 const test = require('node:test');
 const assert = require('node:assert');
-const { TIERS, hashPw, validDate, validHour } = require('./server');
+const { TIERS, SLOTS, hashPw, validDate, validSlot, slotEnd } = require('./server');
 
 const tierFor = (cuts) => TIERS.find((t) => cuts >= t.from && (t.to === null || cuts <= t.to));
 
@@ -21,9 +21,14 @@ test('tier rates match the brief', () => {
   assert.deepEqual(TIERS.map((t) => t.rate), [13.5, 13.75, 14, 14.25, 14.5]);
 });
 
-test('hour and date checks', () => {
-  assert.ok(validHour(8) && validHour(23));
-  assert.ok(!validHour(7) && !validHour(24) && !validHour(8.5));
+test('half-hour slots from 08:00 to 23:30', () => {
+  assert.equal(SLOTS.length, 32);
+  assert.equal(SLOTS[0], '08:00');
+  assert.equal(SLOTS[31], '23:30');
+  assert.ok(validSlot('21:30') && validSlot('08:00'));
+  assert.ok(!validSlot('21:45') && !validSlot('07:30') && !validSlot('24:00'));
+  assert.equal(slotEnd('21:30'), '22:00');
+  assert.equal(slotEnd('23:30'), '24:00');
   assert.ok(validDate('2026-12-03'));
   assert.ok(!validDate('03/12/2026'));
 });

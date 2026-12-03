@@ -8,7 +8,8 @@ const path = require('node:path');
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const SESSION_DAYS = 30;
-const FIRST_HOUR = 8, LAST_HOUR = 23;               // 1-hour slots, 8 AM to 11 PM
+// 30-minute slots from 8:00 AM to 11:30 PM, the same as the availability posts in the group
+const SLOTS = Array.from({ length: 32 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 const ALLOWANCE_RM = 25, ALLOWANCE_CUTS = 20;       // RM25 on the 30th when 20+ cuts that month
 const TIERS = [                                     // rate applies to every cut in the month
   { number: 1, from: 1, to: 20, rate: 13.5 },
@@ -20,11 +21,11 @@ const TIERS = [                                     // rate applies to every cut
 
 const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // Malaysia time
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
-const hourOf = (slot) => Number(String(slot).slice(0, 2));
+const slotEnd = (t) => { const [h, m] = t.split(':').map(Number); const e = h * 60 + m + 30; return `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`; };
+const timeOf = (db) => String(db).slice(0, 5);             // "21:30:00" -> "21:30"
 const rm = (sen) => Math.round(Number(sen)) / 100;  // database keeps sen, the UI gets RM
 const validDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
-const validHour = (h) => Number.isInteger(h) && h >= FIRST_HOUR && h <= LAST_HOUR;
+const validSlot = (t) => SLOTS.includes(t);
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -58,8 +59,8 @@ async function portal(id, date) {
   const taken = await sb('GET', 'spot_claims', { query: { date: `eq.${date}`, select: 'spot_id' } });
   const avail = await sb('GET', 'availability', { query: { barber_id: `eq.${id}`, date: `eq.${date}`, select: 'slot_start,is_free' } });
   const booked = new Set((await sb('GET', 'orders', { query: { barber_id: `eq.${id}`, date: `eq.${date}`, status: 'neq.cancelled', select: 'slot_start' } }))
-    .map((o) => hourOf(o.slot_start)));
-  const open = new Set(avail.filter((a) => a.is_free).map((a) => hourOf(a.slot_start)));
+    .map((o) => timeOf(o.slot_start)));
+  const open = new Set(avail.filter((a) => a.is_free).map((a) => timeOf(a.slot_start)));
   const week = await sb('GET', 'orders', { query: { barber_id: `eq.${id}`, and: `(date.gte.${addDays(date, -6)},date.lte.${date})`, status: 'neq.cancelled', select: 'date' } });
   const ordersPerDay = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(date, i - 6);
@@ -76,10 +77,7 @@ async function portal(id, date) {
     ordersPerDay,
     spots: spots.map((s) => ({ id: s.id, name: s.name, mine: claim?.spot_id === s.id, taken: taken.some((t) => t.spot_id === s.id) })),
     claimedSpot: claim ? claim.spot_id : null,
-    hours: Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => {
-      const h = FIRST_HOUR + i;
-      return { hour: h, status: booked.has(h) ? 'booked' : open.has(h) ? 'open' : 'off' };
-    }),
+    hours: SLOTS.map((t) => ({ time: t, status: booked.has(t) ? 'booked' : open.has(t) ? 'open' : 'off' })),
   };
 }
 
@@ -143,14 +141,14 @@ function createApp(adminKey) {
     },
     'PUT /availability': async ({ me, body }) => {
       const date = body.date || today();
-      need(validDate(date) && validHour(body.hour) && typeof body.open === 'boolean', 400, 'Send date, hour (8-23) and open (true/false)');
+      need(validDate(date) && validSlot(body.time) && typeof body.open === 'boolean', 400, 'Send date, time (08:00-23:30) and open (true/false)');
       const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, select: 'spot_id' } });
       need(claim, 409, 'Claim a spot first');
-      const [taken] = await sb('GET', 'orders', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, slot_start: `eq.${hourText(body.hour)}`, status: 'neq.cancelled', select: 'id' } });
-      need(!taken, 409, 'That hour is booked');
+      const [taken] = await sb('GET', 'orders', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, slot_start: `eq.${body.time}`, status: 'neq.cancelled', select: 'id' } });
+      need(!taken, 409, 'That slot is booked');
       await sb('POST', 'availability', { query: { on_conflict: 'barber_id,date,slot_start' }, prefer: 'resolution=merge-duplicates',
-        body: { barber_id: me, spot_id: claim.spot_id, date, slot_start: hourText(body.hour), is_free: body.open } });
-      return { hour: body.hour, open: body.open };
+        body: { barber_id: me, spot_id: claim.spot_id, date, slot_start: body.time, is_free: body.open } });
+      return { time: body.time, open: body.open };
     },
 
     // Admin: bookings come from the Telegram group, so staff can also enter them here.
@@ -177,15 +175,15 @@ function createApp(adminKey) {
       const rows = await sb('GET', 'orders', { query: { date: `eq.${query.date || today()}`, order: 'slot_start',
         select: 'id,barber_id,date,slot_start,status,customer_name,barbers(name),spots(name)' } });
       return rows.map((o) => ({ id: o.id, barberId: o.barber_id, barber: o.barbers?.name, spot: o.spots?.name,
-        date: o.date, hour: hourOf(o.slot_start), status: o.status, customerName: o.customer_name }));
+        date: o.date, time: timeOf(o.slot_start), status: o.status, customerName: o.customer_name, telegramName: o.telegram_name }));
     },
     'POST /admin/bookings': async ({ body }) => {
-      const { barberId, date, hour, customerName, customerPhone } = body;
-      need(validDate(date) && validHour(hour) && customerName && customerPhone, 400, 'Send barberId, date, hour (8-23), customerName, customerPhone');
+      const { barberId, date, time, customerName, customerPhone } = body;
+      need(validDate(date) && validSlot(time) && customerName, 400, 'Send barberId, date, time (08:00-23:30), customerName');
       const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${barberId}`, date: `eq.${date}`, select: 'spot_id' } });
       need(claim, 409, 'Barber has not claimed a spot that day');
       const result = await rpc('book_order', { p_barber: barberId, p_spot: claim.spot_id, p_date: date,
-        p_start: hourText(hour), p_end: hourText(hour + 1), p_name: String(customerName), p_phone: String(customerPhone), p_msg_id: null });
+        p_start: time, p_end: slotEnd(time), p_name: String(customerName), p_phone: customerPhone ? String(customerPhone) : null, p_msg_id: null });
       need(result === 'confirmed', 409, 'That hour is taken or the barber has not marked it free');
       return { result };
     },
@@ -245,7 +243,7 @@ function createApp(adminKey) {
   });
 }
 
-module.exports = { createApp, TIERS, hashPw, validDate, validHour };
+module.exports = { createApp, TIERS, SLOTS, hashPw, validDate, validSlot, slotEnd };
 
 if (require.main === module) {
   if (!process.env.ADMIN_KEY) console.warn('ADMIN_KEY not set: admin routes are disabled');
