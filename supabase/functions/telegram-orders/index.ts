@@ -9,7 +9,7 @@ const BOT = Deno.env.get("Doba_assistant_bot") ?? "";
 const GROUP = Deno.env.get("TELEGRAM_GROUP_CHAT_ID") ?? "";
 const HOOK_SECRET = Deno.env.get("TELEGRAM_WEBHOOK_SECRET") ?? "";
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SB_KEY = Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
+const SB_KEY = Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 // Malaysia time
 const myToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -29,11 +29,12 @@ async function sb(method: string, route: string, body?: unknown, query?: Record<
 }
 
 async function reply(text: string, replyTo: number) {
-  await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
+  const r = await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: GROUP, text, reply_to_message_id: replyTo, allow_sending_without_reply: true }),
   });
+  if (!r.ok) console.log("telegram send failed", r.status, await r.text());
 }
 
 // "name: baihaqi" -> "baihaqi" (case-insensitive, first match)
@@ -134,6 +135,7 @@ Deno.serve(async (req) => {
   }
   const update = await req.json().catch(() => ({}));
   const msg = update.message;
+  console.log("update: chat", msg?.chat?.id, "expected group set:", GROUP.length > 0, "text starts:", String(msg?.text ?? "").slice(0, 20));
   // Only new DAILY SLOTS messages from the Doba group count. Everything else is ignored.
   if (!msg || String(msg.chat?.id) !== GROUP || !/DAILY SLOTS/i.test(msg.text ?? "")) {
     return new Response("ignored");
