@@ -27,7 +27,7 @@ function refreshAll() {
       const dobaRm = done ? o.dobaSen / 100 : 0;
       return [o.date, o.date.slice(0, 7), o.time, o.barber, o.spot, o.status, o.source,
         barberRm + dobaRm, barberRm, dobaRm, o.id];
-    }));
+    }), [2]);
 
   writeSummary_(orders);
   SpreadsheetApp.getActive().toast('Refreshed ' + orders.length + ' bookings.', 'Doba', 5);
@@ -75,6 +75,8 @@ function writeSummary_(orders) {
       '=COUNTIFS(Bookings!$B:$B,A' + r + ',Bookings!$F:$F,"cancelled")'
     ];
   });
+  // Keep months as text so "2026-12" is not turned into a date.
+  sh.getRange(7, 1, Math.max(rows.length, 1), 1).setNumberFormat('@');
   if (rows.length) sh.getRange(7, 1, rows.length, head.length).setFormulas(rows);
   sh.setFrozenRows(6);
 }
@@ -98,10 +100,12 @@ function getSettings_() {
   return { from: from, to: to };
 }
 
-function writeSheet_(name, headers, rows) {
+function writeSheet_(name, headers, rows, textCols) {
   const ss = SpreadsheetApp.getActive();
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);
   sh.clear();
+  // Columns listed in textCols stay as text (e.g. the month "2026-12").
+  (textCols || []).forEach(function (c) { sh.getRange(1, c, sh.getMaxRows(), 1).setNumberFormat('@'); });
   const data = [headers].concat(rows);
   sh.getRange(1, 1, data.length, headers.length).setValues(data);
   sh.getRange(1, 1, 1, headers.length).setFontWeight('bold');
