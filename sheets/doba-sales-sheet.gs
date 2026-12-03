@@ -4,8 +4,8 @@
 //   API_URL    https://doba-app.onrender.com/api
 //   ADMIN_KEY  the same admin key that is set as ADMIN_KEY on Render
 //
-// Then reload the sheet. A "Doba" menu appears: Refresh all.
-// The "Settings" tab holds the date range (from / to, YYYY-MM-DD). Blank = 1 Dec 2026 to today.
+// Reload the sheet, then use the "Doba" menu > Refresh all.
+// Settings tab: date range, monthly fixed costs, variable cost per completed cut.
 
 const TZ = 'Asia/Kuala_Lumpur';
 const FIRST_DAY = '2026-12-01';
@@ -15,75 +15,82 @@ function onOpen() {
 }
 
 function refreshAll() {
-  const settings = getSettings_();
-  const q = '?from=' + settings.from + '&to=' + settings.to;
+  const s = getSettings_();
+  const orders = api_('/admin/orders?from=' + s.from + '&to=' + s.to);
 
-  const orders = api_('/admin/orders' + q);
-  const sales = api_('/admin/sales' + q);
-  const payouts = ['pending_approval', 'approved', 'paid'].reduce(function (all, status) {
-    return all.concat(api_('/admin/payouts?status=' + status).map(function (p) { return [status, p]; }));
-  }, []);
-
-  writeSheet_('Orders',
-    ['Date', 'Time', 'Barber', 'Spot', 'Customer', 'Status', 'Source', 'Order ID'],
-    orders.map(function (o) { return [o.date, o.time, o.barber, o.spot, o.customerName, o.status, o.source, o.id]; }));
-
-  writeSheet_('Sales',
-    ['Date', 'Time', 'Barber', 'Spot', 'Customer', 'Month', 'Barber RM', 'Doba RM', 'Order ID'],
-    sales.map(function (s) {
-      return [s.date, s.time, s.barber, s.spot, s.customerName, s.month,
-        s.barberAmountSen / 100, s.dobaAmountSen / 100, s.orderId];
-    }));
-
-  writeSheet_('Payouts',
-    ['Status', 'Barber', 'Cycle date', 'Amount RM', 'Allowance RM', 'Payout ID'],
-    payouts.map(function (x) {
-      const p = x[1];
-      return [x[0], p.barber, p.cycleDate, p.amount, p.allowance, p.id];
+  // One row per booking. Sales are only filled for completed bookings.
+  writeSheet_('Bookings',
+    ['Date', 'Month', 'Time', 'Barber', 'Spot', 'Status', 'Source', 'Sales RM', 'Barber RM', 'Doba RM', 'Order ID'],
+    orders.map(function (o) {
+      const done = o.status === 'complete';
+      const barberRm = done ? o.barberSen / 100 : 0;
+      const dobaRm = done ? o.dobaSen / 100 : 0;
+      return [o.date, o.date.slice(0, 7), o.time, o.barber, o.spot, o.status, o.source,
+        barberRm + dobaRm, barberRm, dobaRm, o.id];
     }));
 
   writeSummary_(orders);
-  SpreadsheetApp.getActive().toast('Refreshed ' + orders.length + ' orders, ' + sales.length + ' sales.', 'Doba', 5);
+  SpreadsheetApp.getActive().toast('Refreshed ' + orders.length + ' bookings.', 'Doba', 5);
 }
 
-// Summary per barber, with formulas that read the Orders and Sales tabs,
-// so the numbers stay right if you edit those rows.
+// Totals to date, then one P&L row per month.
+// Net profit = sales - fixed costs - variable costs. All formulas, so they update when you edit Settings or Bookings.
 function writeSummary_(orders) {
-  const barbers = [];
+  const months = [];
   orders.forEach(function (o) {
-    if (o.barber && barbers.indexOf(o.barber) === -1) barbers.push(o.barber);
+    const m = o.date.slice(0, 7);
+    if (months.indexOf(m) === -1) months.push(m);
   });
-  barbers.sort();
+  months.sort();
 
   const ss = SpreadsheetApp.getActive();
   const sh = ss.getSheetByName('Summary') || ss.insertSheet('Summary');
   sh.clear();
-  const head = ['Barber', 'Complete', 'No-show', 'Cancelled', 'Barber RM', 'Doba RM'];
-  const rows = barbers.map(function (name, i) {
-    const r = i + 2;
+
+  sh.getRange('A1:B4').setValues([
+    ['Ongoing total cuts (completed)', ''],
+    ['Total sales to date (RM)', ''],
+    ['Net profit to date (RM)', ''],
+    ['', '']
+  ]);
+  sh.getRange('B1').setFormula('=COUNTIFS(Bookings!$F:$F,"complete")');
+  sh.getRange('B2').setFormula('=SUM(Bookings!$H:$H)');
+  const lastRow = 6 + Math.max(months.length, 1);
+  sh.getRange('B3').setFormula('=B2-SUM(D7:D' + lastRow + ')-SUM(E7:E' + lastRow + ')');
+  sh.getRange('A1:A3').setFontWeight('bold');
+
+  const head = ['Month', 'Completed cuts', 'Sales RM', 'Fixed costs RM', 'Variable costs RM', 'Net profit RM', 'No-show', 'Cancelled'];
+  sh.getRange(6, 1, 1, head.length).setValues([head]).setFontWeight('bold');
+
+  const rows = months.map(function (m, i) {
+    const r = 7 + i;
     return [
-      name,
-      '=COUNTIFS(Orders!$C:$C,A' + r + ',Orders!$F:$F,"complete")',
-      '=COUNTIFS(Orders!$C:$C,A' + r + ',Orders!$F:$F,"no_show")',
-      '=COUNTIFS(Orders!$C:$C,A' + r + ',Orders!$F:$F,"cancelled")',
-      '=SUMIFS(Sales!$G:$G,Sales!$C:$C,A' + r + ')',
-      '=SUMIFS(Sales!$H:$H,Sales!$C:$C,A' + r + ')'
+      m,
+      '=COUNTIFS(Bookings!$B:$B,A' + r + ',Bookings!$F:$F,"complete")',
+      '=SUMIFS(Bookings!$H:$H,Bookings!$B:$B,A' + r + ')',
+      '=Settings!$B$3',
+      '=B' + r + '*Settings!$B$4',
+      '=C' + r + '-D' + r + '-E' + r,
+      '=COUNTIFS(Bookings!$B:$B,A' + r + ',Bookings!$F:$F,"no_show")',
+      '=COUNTIFS(Bookings!$B:$B,A' + r + ',Bookings!$F:$F,"cancelled")'
     ];
   });
-  const total = barbers.length + 2;
-  rows.push(['Total', '=SUM(B2:B' + (total - 1) + ')', '=SUM(C2:C' + (total - 1) + ')',
-    '=SUM(D2:D' + (total - 1) + ')', '=SUM(E2:E' + (total - 1) + ')', '=SUM(F2:F' + (total - 1) + ')']);
-  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
-  sh.getRange(2, 1, rows.length, head.length).setFormulas(rows);
-  sh.setFrozenRows(1);
+  if (rows.length) sh.getRange(7, 1, rows.length, head.length).setFormulas(rows);
+  sh.setFrozenRows(6);
 }
 
 function getSettings_() {
   const ss = SpreadsheetApp.getActive();
   const sh = ss.getSheetByName('Settings') || ss.insertSheet('Settings');
   if (sh.getRange('A1').getValue() === '') {
-    sh.getRange('A1:B3').setValues([['From (YYYY-MM-DD)', FIRST_DAY], ['To (YYYY-MM-DD)', ''], ['Note', 'Leave To blank for today.']]);
-    sh.getRange('A1:A2').setFontWeight('bold');
+    sh.getRange('A1:C5').setValues([
+      ['From (YYYY-MM-DD)', FIRST_DAY, ''],
+      ['To (YYYY-MM-DD, blank = today)', '', ''],
+      ['Fixed costs per month (RM)', '', 'Type the total of all fixed costs for one month, e.g. rent, phone, software.'],
+      ['Variable cost per completed cut (RM)', '', 'e.g. product or consumables per cut.'],
+      ['', '', '']
+    ]);
+    sh.getRange('A1:A4').setFontWeight('bold');
   }
   const from = String(sh.getRange('B1').getValue() || FIRST_DAY).slice(0, 10);
   const toCell = sh.getRange('B2').getValue();
