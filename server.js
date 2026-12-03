@@ -201,6 +201,26 @@ function createApp(adminKey) {
       return rows.map((o) => ({ id: o.id, barberId: o.barber_id, barber: o.barbers?.name, spot: o.spots?.name,
         date: o.date, time: timeOf(o.slot_start), status: o.status, customerName: o.customer_name, telegramName: o.telegram_name }));
     },
+    // Order history for the Google Sheet (staff only). from/to are YYYY-MM-DD, both inclusive.
+    'GET /admin/orders': async ({ query }) => {
+      const from = query.from || today(), to = query.to || from;
+      need(validDate(from) && validDate(to), 400, 'Send from and to as YYYY-MM-DD');
+      const rows = await sb('GET', 'orders', { query: { and: `(date.gte.${from},date.lte.${to})`, order: 'date,slot_start',
+        select: 'id,date,slot_start,status,customer_name,telegram_name,barbers(name),spots(name)' } });
+      return rows.map((o) => ({ id: o.id, date: o.date, time: timeOf(o.slot_start), barber: o.barbers?.name, spot: o.spots?.name,
+        customerName: o.customer_name, status: o.status, source: o.telegram_name === 'staff entry' ? 'staff' : 'telegram' }));
+    },
+    // Sales for the Google Sheet (staff only): one row per completed cut, amounts in sen.
+    'GET /admin/sales': async ({ query }) => {
+      const from = query.from || today(), to = query.to || from;
+      need(validDate(from) && validDate(to), 400, 'Send from and to as YYYY-MM-DD');
+      const rows = await sb('GET', 'ledger', { query: { order: 'id',
+        select: 'id,month,barber_amount_sen,doba_amount_sen,orders(id,date,slot_start,customer_name,spots(name)),barbers(name)' } });
+      return rows.filter((l) => l.orders && l.orders.date >= from && l.orders.date <= to).map((l) => ({
+        orderId: l.orders.id, date: l.orders.date, time: timeOf(l.orders.slot_start), barber: l.barbers?.name,
+        spot: l.orders.spots?.name, customerName: l.orders.customer_name, month: l.month,
+        barberAmountSen: l.barber_amount_sen, dobaAmountSen: l.doba_amount_sen }));
+    },
     'GET /admin/spots': () => sb('GET', 'spots', { query: { select: 'id,name', order: 'id' } }),
     'POST /admin/bookings': async ({ body }) => {
       const { barberId, date, time, customerName, customerPhone } = body;
