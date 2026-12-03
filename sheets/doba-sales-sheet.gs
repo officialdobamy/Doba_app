@@ -77,7 +77,11 @@ function writeSummary_(orders) {
   });
   // Keep months as text so "2026-12" is not turned into a date.
   sh.getRange(7, 1, Math.max(rows.length, 1), 1).setNumberFormat('@');
-  if (rows.length) sh.getRange(7, 1, rows.length, head.length).setFormulas(rows);
+  if (rows.length) {
+    // Month goes in as plain text; only the other columns are formulas.
+    sh.getRange(7, 1, rows.length, 1).setValues(months.map(function (m) { return [m]; }));
+    sh.getRange(7, 2, rows.length, head.length - 1).setFormulas(rows.map(function (r) { return r.slice(1); }));
+  }
   sh.setFrozenRows(6);
 }
 
