@@ -234,16 +234,15 @@ ${nav('home')}`,
     const max = Math.max(1, ...d.ordersPerDay.map((x) => x.orders));
     const days = d.ordersPerDay.map((x, i) => `<div><i class="grow" style="height:${Math.round(x.orders / max * 100)}%;animation-delay:${i * 55}ms"></i><b>${'SMTWTFS'[new Date(x.date + 'T00:00:00Z').getUTCDay()]}</b></div>`).join('');
     const open = d.hours.filter((h) => h.status === 'open').length, booked = d.hours.filter((h) => h.status === 'booked').length;
-    const bonus = d.allowance.forfeited ? 'RM25 allowance skipped this month' : d.allowance.needed ? `${d.allowance.needed} cuts to RM25 allowance` : 'RM25 allowance unlocked';
+    const bonus = d.allowance.onTrack ? 'RM25 allowance on the 30th' : `${d.allowance.needed} more cuts for the RM25 allowance on the 30th`;
     return `<div class="scroll noscroll">
   <header class="phead">
     <button type="button" class="iconbtn" style="left:6px" aria-label="Back to Home" data-go="home">${svg.back}</button>
     <div style="display:flex;justify-content:center;padding-top:16px"><span class="avatar" style="width:52px;height:52px;border-radius:26px">${svg.person(44)}</span></div>
     <div class="slide noscroll">
-      <div><small>Your payout</small><strong>RM ${rm(d.payout)}</strong><em>Paid out every two weeks</em></div>
+      <div><small>Your payout</small><strong>RM ${rm(d.payout)}</strong><em>Next payout ${d.nextPayout}</em></div>
       <div><small>You earn per haircut</small><strong>RM ${rm(d.tier.haircutRate)}</strong><em>Tier ${d.tier.number} · resets monthly</em></div>
     </div>
-    <div style="display:flex;justify-content:center;margin-top:8px"><button type="button" class="claimnow ease" data-sheet="cashout" ${d.payout > 0 ? '' : 'disabled'}>Claim now</button></div>
   </header>
   <div class="grid">
     <section class="box rise" style="grid-row:1/3;gap:10px" aria-label="Tier progress">
@@ -274,8 +273,6 @@ ${nav('portal')}`;
 };
 
 const sheets = {
-  cashout: () => `<h2 id="sheet-title">Claim RM ${rm(state.data.payout)} now?</h2><p>Instant claims skip this month's RM25 allowance. Wait for the usual payday to keep it.</p>
-    <button type="button" class="go ease" data-cashout>Claim RM ${rm(state.data.payout)}</button><button type="button" class="alt ease" data-close>Wait for payday</button>`,
   account: () => `<h2 id="sheet-title">${esc(store.get('doba.name') || 'Your account')}</h2>
     <button type="button" class="go ease" data-logout>Log out</button><button type="button" class="alt ease" data-close>Close</button>`,
 };
@@ -344,12 +341,6 @@ $app.addEventListener('click', (e) => {
       render();
     });
   }
-  if ('cashout' in ds) return act(async () => {
-    const r = await api('POST', '/payout/claim');
-    state.sheet = null;
-    await loadPortal();
-    toast(`RM ${rm(r.amount)} is on its way to you`);
-  });
 });
 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.sheet || state.menu)) { state.sheet = null; state.menu = false; render(); } });

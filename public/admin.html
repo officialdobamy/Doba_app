@@ -28,7 +28,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);padding:8px 8px 8px 0;border-bottom:1px solid var(--line)}
 td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle}
 .tag{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--muted)}
-.tag.done{background:#e8f1e6;color:#2f5a2a}.tag.cancelled{background:#f4f2f0;color:#8a7d75;text-decoration:line-through}
+.tag.complete{background:#e8f1e6;color:#2f5a2a}.tag.no_show{background:#fbe9e3;color:#a3321c}.tag.cancelled{background:#f4f2f0;color:#8a7d75;text-decoration:line-through}
 .msg{min-height:18px;margin:0;font-size:13px;font-weight:600}
 .msg.bad{color:#a3321c}.msg.good{color:#2f5a2a}
 .empty{color:var(--muted);font-size:13px;margin:0}
@@ -53,20 +53,19 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle
       <form class="row" id="bookform">
         <label style="flex:1 1 160px">Barber<select name="barberId" id="barberpick" required></select></label>
         <label>Hour<select name="hour" id="hourpick"></select></label>
-        <label>Service<select name="service"><option value="haircut">Haircut</option><option value="beard">Beard trim</option><option value="wash">Hair wash</option></select></label>
         <button class="btn" type="submit">Add booking</button>
       </form>
       <p class="msg" id="bookmsg" role="status"></p>
-      <div class="wrap"><table><thead><tr><th>Time</th><th>Barber</th><th>Spot</th><th>Service</th><th>Status</th><th></th></tr></thead><tbody id="bookings"></tbody></table></div>
+      <div class="wrap"><table><thead><tr><th>Time</th><th>Barber</th><th>Spot</th><th>Status</th><th></th></tr></thead><tbody id="bookings"></tbody></table></div>
       <p class="empty" id="nobookings" hidden>No bookings this day.</p>
     </section>
 
     <section>
       <h2>Payouts</h2>
-      <p class="empty">Run this every two weeks. It pays every barber's balance, plus last month's RM25 allowance to barbers with 20+ orders who didn't claim early. Then send each amount by bank transfer.</p>
+      <p class="empty">Payouts run on the 15th and 30th. On the 30th, barbers with 20+ cuts also get the RM25 allowance. Approve each payout, transfer the money, then mark it paid.</p>
       <div class="row"><button class="btn" type="button" id="runpay">Run payouts</button></div>
       <p class="msg" id="paymsg" role="status"></p>
-      <div class="wrap"><table hidden id="paytable"><thead><tr><th>Barber</th><th>Bank</th><th>Amount to transfer</th></tr></thead><tbody id="paid"></tbody></table></div>
+      <div class="wrap"><table hidden id="paytable"><thead><tr><th>Barber</th><th>Bank</th><th>Amount</th><th>Allowance</th><th>Status</th><th></th></tr></thead><tbody id="paid"></tbody></table></div>
     </section>
 
     <section>
@@ -112,7 +111,7 @@ async function open() {
   }
   try { sessionStorage.setItem('doba.admin', key); } catch {}
   $('keybox').hidden = true; $('staff').hidden = false;
-  drawBarbers(); loadBookings();
+  drawBarbers(); loadBookings(); loadPayouts();
 }
 
 function drawBarbers() {
@@ -124,9 +123,9 @@ async function loadBookings() {
   try {
     const list = await api('GET', '/admin/bookings?date=' + encodeURIComponent($('day').value));
     $('nobookings').hidden = list.length > 0;
-    $('bookings').innerHTML = list.map((b) => `<tr><td>${hourLabel(b.hour)}</td><td>${esc(b.barber)}</td><td>${esc(b.spot)}</td><td>${esc(b.service)}</td>
+    $('bookings').innerHTML = list.map((b) => `<tr><td>${hourLabel(b.hour)}</td><td>${esc(b.barber)}</td><td>${esc(b.spot)}</td>
       <td><span class="tag ${esc(b.status)}">${esc(b.status)}</span></td>
-      <td style="white-space:nowrap">${b.status === 'booked' ? `<button class="btn" data-id="${b.id}" data-status="done">Mark done</button> <button class="btn alt" data-id="${b.id}" data-status="cancelled">Cancel</button>` : ''}</td></tr>`).join('');
+      <td style="white-space:nowrap">${b.status === 'confirmed' ? `<button class="btn" data-id="${b.id}" data-status="complete">Complete</button> <button class="btn alt" data-id="${b.id}" data-status="no_show">No-show</button> <button class="btn alt" data-id="${b.id}" data-status="cancelled">Cancel</button>` : ''}</td></tr>`).join('');
   } catch (e) { say($('bookmsg'), e.message); }
 }
 
@@ -137,7 +136,7 @@ $('bookform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   try {
-    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, hour: Number(f.hour.value), service: f.service.value });
+    await api('POST', '/admin/bookings', { barberId: Number(f.barberId.value), date: $('day').value, hour: Number(f.hour.value) });
     say($('bookmsg'), 'Booking added', true);
     loadBookings();
   } catch (x) { say($('bookmsg'), x.message); }
@@ -169,14 +168,34 @@ $('runpay').addEventListener('click', async (e) => {
   if (!armed) { armed = true; btn.textContent = 'Tap again to run payouts'; setTimeout(() => { armed = false; btn.textContent = 'Run payouts'; }, 4000); return; }
   armed = false; btn.disabled = true; btn.textContent = 'Running…';
   try {
-    const { paid } = await api('POST', '/admin/payouts/run');
-    const byId = Object.fromEntries(barbers.map((b) => [b.id, b]));
-    const due = paid.filter((p) => p.amount > 0);
-    $('paid').innerHTML = due.map((p) => `<tr><td>${esc(byId[p.barberId]?.name || '#' + p.barberId)}</td><td>${esc(byId[p.barberId]?.bank || 'No bank saved')}</td><td><b>RM ${p.amount.toFixed(2)}</b></td></tr>`).join('');
-    $('paytable').hidden = !due.length;
-    say($('paymsg'), due.length ? 'Payouts recorded. Transfer these amounts now.' : 'Nothing to pay right now.', true);
+    const { created } = await api('POST', '/admin/payouts/run');
+    say($('paymsg'), created ? `${created} payout(s) created. Approve each one.` : 'Nothing to pay right now.', true);
+    await loadPayouts();
   } catch (x) { say($('paymsg'), x.message); }
   btn.disabled = false; btn.textContent = 'Run payouts';
+});
+
+async function loadPayouts() {
+  try {
+    const pending = await api('GET', '/admin/payouts?status=pending_approval');
+    const approved = await api('GET', '/admin/payouts?status=approved');
+    const byId = Object.fromEntries(barbers.map((b) => [b.id, b]));
+    const rows = [
+      ...pending.map((p) => ({ ...p, next: 'approved', label: 'Approve' })),
+      ...approved.map((p) => ({ ...p, next: 'paid', label: 'Mark paid' })),
+    ];
+    $('paid').innerHTML = rows.map((p) => `<tr><td>${esc(p.barber || '#' + p.barberId)}</td><td>${esc(byId[p.barberId]?.bank || 'No bank saved')}</td><td><b>RM ${p.amount.toFixed(2)}</b></td><td>${p.allowance ? 'RM ' + p.allowance.toFixed(2) : '-'}</td><td><span class="tag">${esc(p.status)}</span></td><td><button class="btn" data-pay="${p.id}" data-next="${p.next}">${p.label}</button></td></tr>`).join('');
+    $('paytable').hidden = !rows.length;
+  } catch (x) { say($('paymsg'), x.message); }
+}
+
+$('paid').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-pay]');
+  if (!b) return;
+  b.disabled = true;
+  try { await api('POST', '/admin/payouts/approve', { id: Number(b.dataset.pay), status: b.dataset.next }); say($('paymsg'), 'Payout updated', true); }
+  catch (x) { say($('paymsg'), x.message); }
+  loadPayouts();
 });
 
 if (key) open();
