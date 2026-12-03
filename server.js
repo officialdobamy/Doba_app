@@ -117,6 +117,30 @@ function createApp(adminKey) {
     // Claim any time: pays the whole balance now, but this month's RM25 allowance is forfeited.
     'POST /claim': async ({ me }) => ({ amount: rm(await rpc('claim_now', { p_barber: me })) }),
 
+    // Copies this day's open/off pattern to the next 30 days. Each day uses its claimed spot,
+    // or the barber's usual spot if none is claimed. Days with no spot at all are skipped.
+    'POST /availability/everyday': async ({ me, body }) => {
+      const source = body.date || today();
+      need(validDate(source), 400, 'Send a valid date');
+      const rows = await sb('GET', 'availability', { query: { barber_id: `eq.${me}`, date: `eq.${source}`, select: 'slot_start,is_free' } });
+      need(rows.length, 409, 'Set this day\'s slots first');
+      const [barber] = await sb('GET', 'barbers', { query: { id: `eq.${me}`, select: 'spot_id' } });
+      const claims = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${me}`,
+        and: `(date.gte.${addDays(source, 1)},date.lte.${addDays(source, 30)})`, select: 'date,spot_id' } });
+      const claimed = new Map(claims.map((c) => [c.date, c.spot_id]));
+      const out = [];
+      let days = 0, skipped = 0;
+      for (let i = 1; i <= 30; i++) {
+        const d = addDays(source, i);
+        const spot = claimed.get(d) ?? barber?.spot_id;
+        if (!spot) { skipped++; continue; }
+        days++;
+        for (const r of rows) out.push({ barber_id: me, spot_id: spot, date: d, slot_start: r.slot_start, is_free: r.is_free });
+      }
+      if (out.length) await sb('POST', 'availability', { query: { on_conflict: 'barber_id,date,slot_start' }, prefer: 'resolution=merge-duplicates', body: out });
+      return { days, skipped };
+    },
+
     'POST /spots/claim': async ({ me, body }) => {
       const date = body.date || today();
       need(validDate(date) && date >= today(), 400, 'Pick today or a later date');

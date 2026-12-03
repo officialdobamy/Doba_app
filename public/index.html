@@ -267,6 +267,7 @@ ${nav('home')}`,
     <div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 16px"><h2 id="slots-title" style="margin:0;font-size:13px;font-weight:700">Your hours today</h2><span style="font-size:11px;color:var(--muted)">${open} open · ${booked} booked</span></div>
     <div class="hours noscroll">${d.hours.map((h) => `<button type="button" class="ease ${h.status === 'open' ? '' : h.status}" data-time="${h.time}" data-status="${h.status}" ${h.status === 'booked' ? 'aria-disabled="true"' : `aria-pressed="${h.status === 'open'}"`} aria-label="${hourLabel(h.time)}, ${h.status}"><b>${Number(h.time.slice(0, 2)) % 12 || 12}:${h.time.slice(3)}</b><small>${Number(h.time.slice(0, 2)) < 12 ? 'AM' : 'PM'}</small></button>`).join('')}</div>
     <div class="legend" aria-hidden="true"><span><i style="background:#fff;border:1px solid #c9b3a5"></i>Open</span><span><i style="background:#f4f2f0"></i>Off</span><span><i style="background:#2a1a12"></i>Booked</span></div>
+    <div style="padding:0 16px"><button type="button" class="claim ease" data-everyday style="width:100%">Apply this availability to every day</button></div>
   </section>
 </div>
 ${nav('portal')}`;
@@ -349,6 +350,10 @@ $app.addEventListener('click', (e) => {
     state.sheet = null;
     await loadPortal();
     toast(`RM ${rm(r.amount)} is on its way to you`);
+  });
+  if ('everyday' in ds) return act(async () => {
+    const r = await api('POST', '/availability/everyday');
+    toast(r.days ? `Applied to ${r.days} days` : 'No days to apply to yet');
   });
 });
 
