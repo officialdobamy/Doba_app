@@ -35,7 +35,9 @@ async function sb(method, route, { body, query = {}, prefer } = {}) {
   need(SB_URL && SB_KEY, 500, 'Database not configured');
   const url = new URL(`${SB_URL}/rest/v1/${route}`);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-  const headers = { apikey: SB_KEY, authorization: `Bearer ${SB_KEY}`, 'content-type': 'application/json' };
+  // New secret keys (sb_secret_...) go in apikey only; legacy JWT keys also go in the bearer header.
+  const headers = { apikey: SB_KEY, 'content-type': 'application/json' };
+  if (!SB_KEY.startsWith('sb_')) headers.authorization = `Bearer ${SB_KEY}`;
   if (prefer) headers.prefer = prefer;
   const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
