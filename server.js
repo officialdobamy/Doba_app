@@ -71,7 +71,7 @@ async function portal(id, date) {
     tier: { number: tier.number, haircutRate: tier.rate },
     tiers: TIERS,
     ordersThisMonth: p.month_cuts,
-    allowance: { amount: ALLOWANCE_RM, needed: Math.max(0, ALLOWANCE_CUTS - p.month_cuts), onTrack: p.allowance_on_track },
+    allowance: { amount: ALLOWANCE_RM, needed: Math.max(0, ALLOWANCE_CUTS - p.month_cuts), onTrack: p.allowance_on_track, forfeited: p.allowance_forfeited },
     nextPayout: p.next_payout,
     ordersPerDay,
     spots: spots.map((s) => ({ id: s.id, name: s.name, mine: claim?.spot_id === s.id, taken: taken.some((t) => t.spot_id === s.id) })),
@@ -116,6 +116,8 @@ function createApp(adminKey) {
       return { ok: true };
     },
     'GET /portal': ({ me, query }) => portal(me, query.date || today()),
+    // Claim any time: pays the whole balance now, but this month's RM25 allowance is forfeited.
+    'POST /claim': async ({ me }) => ({ amount: rm(await rpc('claim_now', { p_barber: me })) }),
 
     'POST /spots/claim': async ({ me, body }) => {
       const date = body.date || today();
