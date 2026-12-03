@@ -163,6 +163,16 @@ function createApp(adminKey) {
       return { id: b.id };
     },
     'GET /admin/barbers': () => sb('GET', 'barbers', { query: { select: 'id,name,email,phone,bank', order: 'name' } }),
+    // Set or reset a barber's login email and password (staff only).
+    'POST /admin/barbers/login': async ({ body }) => {
+      const id = Number(body.barberId);
+      need(id > 0 && /^\S+@\S+$/.test(body.email || '') && String(body.password || '').length >= 8, 400, 'Send barberId, email and a password of 8+ characters');
+      const salt = crypto.randomBytes(16).toString('hex');
+      const [b] = await sb('PATCH', 'barbers', { query: { id: `eq.${id}` }, prefer: 'return=representation',
+        body: { email: body.email.toLowerCase(), salt, password_hash: hashPw(body.password, salt) } });
+      need(b, 404, 'No such barber');
+      return { id: b.id, email: b.email };
+    },
     'GET /admin/bookings': async ({ query }) => {
       const rows = await sb('GET', 'orders', { query: { date: `eq.${query.date || today()}`, order: 'slot_start',
         select: 'id,barber_id,date,slot_start,status,customer_name,barbers(name),spots(name)' } });

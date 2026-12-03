@@ -80,6 +80,14 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid #f1ece8;vertical-align:middle
       </form>
       <p class="msg" id="barbermsg" role="status"></p>
       <div class="wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Bank</th></tr></thead><tbody id="barbers"></tbody></table></div>
+      <h2 style="margin-top:8px">Set login</h2>
+      <form class="row" id="loginform">
+        <label style="flex:1 1 160px">Barber<select name="barberId" id="loginpick" required></select></label>
+        <label style="flex:1 1 180px">Email<input name="email" type="email" required></label>
+        <label style="flex:1 1 140px">Temporary password<input name="password" type="text" minlength="8" required autocomplete="off"></label>
+        <button class="btn" type="submit">Save login</button>
+      </form>
+      <p class="msg" id="loginmsg" role="status"></p>
     </section>
   </div>
 </main>
@@ -117,6 +125,7 @@ async function open() {
 function drawBarbers() {
   $('barbers').innerHTML = barbers.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.email)}</td><td>${esc(b.phone || '')}</td><td>${esc(b.bank || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No barbers yet. Add your first one above.</td></tr>';
   $('barberpick').innerHTML = barbers.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('loginpick').innerHTML = $('barberpick').innerHTML;
 }
 
 async function loadBookings() {
@@ -160,6 +169,17 @@ $('barberform').addEventListener('submit', async (e) => {
     f.reset();
     barbers = await api('GET', '/admin/barbers'); drawBarbers();
   } catch (x) { say($('barbermsg'), x.message); }
+});
+
+$('loginform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const r = await api('POST', '/admin/barbers/login', { barberId: Number(f.barberId.value), email: f.email.value.trim(), password: f.password.value });
+    say($('loginmsg'), `Login saved for ${r.email}. Give the temporary password to the barber.`, true);
+    f.reset();
+    barbers = await api('GET', '/admin/barbers'); drawBarbers();
+  } catch (x) { say($('loginmsg'), x.message); }
 });
 
 let armed = false;
