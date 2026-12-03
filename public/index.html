@@ -352,6 +352,33 @@ $app.addEventListener('click', (e) => {
   });
 });
 
+// Computers: the mouse wheel and a mouse drag scroll the hour strip sideways (phones swipe as before).
+document.addEventListener('wheel', (e) => {
+  const strip = e.target.closest?.('.hours');
+  if (!strip || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
+  strip.scrollLeft += e.deltaY;
+  e.preventDefault();
+}, { passive: false });
+let drag = null;
+document.addEventListener('mousedown', (e) => {
+  const strip = e.target.closest?.('.hours');
+  if (strip) drag = { strip, x: e.clientX, left: strip.scrollLeft, moved: false };
+});
+document.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  if (Math.abs(dx) > 4) drag.moved = true;
+  drag.strip.scrollLeft = drag.left - dx;
+});
+document.addEventListener('mouseup', () => {
+  if (drag) { drag.strip.dataset.dragged = drag.moved ? '1' : ''; drag = null; }
+});
+// A drag should not also toggle the slot the mouse ended on.
+document.addEventListener('click', (e) => {
+  const strip = e.target.closest?.('.hours');
+  if (strip && strip.dataset.dragged === '1') { strip.dataset.dragged = ''; e.stopPropagation(); e.preventDefault(); }
+}, true);
+
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.sheet || state.menu)) { state.sheet = null; state.menu = false; render(); } });
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
