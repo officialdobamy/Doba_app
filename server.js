@@ -207,9 +207,12 @@ function createApp(adminKey) {
       const from = query.from || today(), to = query.to || from;
       need(validDate(from) && validDate(to), 400, 'Send from and to as YYYY-MM-DD');
       const rows = await sb('GET', 'orders', { query: { and: `(date.gte.${from},date.lte.${to})`, order: 'date,slot_start',
-        select: 'id,date,slot_start,status,telegram_name,barbers(name),spots(name),ledger(barber_amount_sen,doba_amount_sen)' } });
+        select: 'id,date,slot_start,status,telegram_name,barbers(name),spots(name)' } });
+      // Read the ledger separately and match by order id.
+      const ledger = await sb('GET', 'ledger', { query: { select: 'order_id,barber_amount_sen,doba_amount_sen' } });
+      const byOrder = new Map(ledger.map((x) => [x.order_id, x]));
       return rows.map((o) => {
-        const l = o.ledger?.[0];
+        const l = byOrder.get(o.id);
         return { id: o.id, date: o.date, time: timeOf(o.slot_start), barber: o.barbers?.name, spot: o.spots?.name,
           status: o.status, source: o.telegram_name === 'staff entry' ? 'staff' : 'telegram',
           barberSen: l?.barber_amount_sen ?? 0, dobaSen: l?.doba_amount_sen ?? 0 };
