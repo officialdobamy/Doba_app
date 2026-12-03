@@ -1,124 +1,87 @@
-// Doba barber-first backend. Zero dependencies: Node 22+ (node:http, node:sqlite, node:crypto).
-// Run: ADMIN_KEY=change-me node server.js   (PORT, DB_PATH optional)
+// Doba backend. Zero dependencies: Node 22+ (node:http, node:crypto) and the Supabase REST API.
+// Run: ADMIN_KEY=change-me SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SERVICE_KEY=... node server.js
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const RATES = { beard: 4, wash: 3 };          // fixed commission per service (RM)
-const TIERS = [[20, 13.5], [30, 13.75], [40, 14], [49, 14.25], [Infinity, 14.5]]; // [max order #, haircut rate]; capped from the 50th order
-const ALLOWANCE = 25, ALLOWANCE_MIN = 20;     // RM25 at 20+ orders in the month
-const FIRST_HOUR = 8, LAST_HOUR = 23;         // 1-hour slots, 8 AM to 12 AM
+const SB_URL = process.env.SUPABASE_URL;
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const SESSION_DAYS = 30;
+const FIRST_HOUR = 8, LAST_HOUR = 23;               // 1-hour slots, 8 AM to 11 PM
+const ALLOWANCE_RM = 25, ALLOWANCE_CUTS = 20;       // RM25 on the 30th when 20+ cuts that month
+const TIERS = [                                     // rate applies to every cut in the month
+  { number: 1, from: 1, to: 20, rate: 13.5 },
+  { number: 2, from: 21, to: 30, rate: 13.75 },
+  { number: 3, from: 31, to: 40, rate: 14 },
+  { number: 4, from: 41, to: 50, rate: 14.25 },
+  { number: 5, from: 51, to: null, rate: 14.5 },
+];
 
 const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // Malaysia time
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const money = (n) => Math.round(n * 100) / 100;
-
-function openDb(path) {
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS barbers (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, phone TEXT, bank TEXT);
-    CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, barber_id INTEGER NOT NULL REFERENCES barbers(id), created INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS spots (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS claims (spot_id TEXT NOT NULL REFERENCES spots(id), date TEXT NOT NULL, barber_id INTEGER NOT NULL REFERENCES barbers(id),
-      UNIQUE (spot_id, date), UNIQUE (barber_id, date));
-    CREATE TABLE IF NOT EXISTS off_hours (barber_id INTEGER NOT NULL, date TEXT NOT NULL, hour INTEGER NOT NULL, PRIMARY KEY (barber_id, date, hour));
-    CREATE TABLE IF NOT EXISTS bookings (id INTEGER PRIMARY KEY, barber_id INTEGER NOT NULL REFERENCES barbers(id), spot_id TEXT NOT NULL REFERENCES spots(id),
-      date TEXT NOT NULL, hour INTEGER NOT NULL, service TEXT NOT NULL CHECK (service IN ('haircut','beard','wash')),
-      status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','done','cancelled')), payout_id INTEGER);
-    CREATE UNIQUE INDEX IF NOT EXISTS one_live_booking ON bookings (spot_id, date, hour, service) WHERE status != 'cancelled';
-    CREATE TABLE IF NOT EXISTS payouts (id INTEGER PRIMARY KEY, barber_id INTEGER NOT NULL, amount REAL NOT NULL, instant INTEGER NOT NULL, created TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS forfeits (barber_id INTEGER NOT NULL, month TEXT NOT NULL, PRIMARY KEY (barber_id, month));
-    CREATE TABLE IF NOT EXISTS allowances_paid (barber_id INTEGER NOT NULL, month TEXT NOT NULL, PRIMARY KEY (barber_id, month));
-    INSERT OR IGNORE INTO spots VALUES ('c5','C5 Dobi'), ('a1','A1 Dobi');
-  `);
-  return db;
-}
-
+const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
+const hourOf = (slot) => Number(String(slot).slice(0, 2));
+const rm = (sen) => Math.round(Number(sen)) / 100;  // database keeps sen, the UI gets RM
+const validDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+const validHour = (h) => Number.isInteger(h) && h >= FIRST_HOUR && h <= LAST_HOUR;
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 
-// Commission for one done booking: haircut rate depends on its order number in that month (every order counts).
-function commission(db, b) {
-  if (b.service !== 'haircut') return RATES[b.service];
-  const n = db.prepare(`SELECT COUNT(*) c FROM bookings WHERE barber_id=? AND status='done' AND substr(date,1,7)=substr(?,1,7)
-    AND (date < ? OR (date = ? AND (hour < ? OR (hour = ? AND id <= ?))))`).get(b.barber_id, b.date, b.date, b.date, b.hour, b.hour, b.id).c;
-  return TIERS.find(([max]) => n <= max)[1];
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const need = (cond, status, msg) => { if (!cond) throw new HttpError(status, msg); };
+
+// Talks to Supabase. Rules raised inside the database (code P0001) reach the user as their message.
+async function sb(method, route, { body, query = {}, prefer } = {}) {
+  need(SB_URL && SB_KEY, 500, 'Database not configured');
+  const url = new URL(`${SB_URL}/rest/v1/${route}`);
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  const headers = { apikey: SB_KEY, authorization: `Bearer ${SB_KEY}`, 'content-type': 'application/json' };
+  if (prefer) headers.prefer = prefer;
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (res.ok) return data;
+  if (data?.code === 'P0001') throw new HttpError(400, data.message);
+  if (data?.code === '23505') throw new HttpError(409, 'Already taken');
+  if (data?.code === '23514' || data?.code === '23503') throw new HttpError(400, 'Invalid value');
+  console.error('Supabase error', res.status, data);
+  throw new HttpError(500, 'Server error');
 }
+const rpc = (name, args) => sb('POST', `rpc/${name}`, { body: args });
 
-const unpaid = (db, id) => db.prepare(`SELECT * FROM bookings WHERE barber_id=? AND status='done' AND payout_id IS NULL`).all(id);
-const balance = (db, id) => money(unpaid(db, id).reduce((s, b) => s + commission(db, b), 0));
-const ordersIn = (db, id, month) => db.prepare(`SELECT COUNT(*) c FROM bookings WHERE barber_id=? AND status='done' AND substr(date,1,7)=?`).get(id, month).c;
-
-function payOut(db, id, instant) {
-  const rows = unpaid(db, id);
-  const amount = money(rows.reduce((s, b) => s + commission(db, b), 0));
-  if (!amount) return 0;
-  db.exec('BEGIN');
-  try {
-    const pid = db.prepare(`INSERT INTO payouts (barber_id, amount, instant, created) VALUES (?,?,?,?)`).run(id, amount, instant ? 1 : 0, new Date().toISOString()).lastInsertRowid;
-    const mark = db.prepare(`UPDATE bookings SET payout_id=? WHERE id=?`);
-    for (const b of rows) mark.run(pid, b.id);
-    if (instant) db.prepare(`INSERT OR IGNORE INTO forfeits VALUES (?,?)`).run(id, today().slice(0, 7));
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
-  return amount;
-}
-
-function portal(db, id, date) {
-  const month = date.slice(0, 7);
-  const orders = ordersIn(db, id, month);
-  const tierIdx = TIERS.findIndex(([max]) => orders + 1 <= max);
-  const claim = db.prepare(`SELECT spot_id FROM claims WHERE barber_id=? AND date=?`).get(id, date);
-  const booked = new Set(db.prepare(`SELECT hour FROM bookings WHERE barber_id=? AND date=? AND status!='cancelled'`).all(id, date).map((r) => r.hour));
-  const off = new Set(db.prepare(`SELECT hour FROM off_hours WHERE barber_id=? AND date=?`).all(id, date).map((r) => r.hour));
-  const perDay = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = addDays(date, -i);
-    perDay.push({ date: d, orders: db.prepare(`SELECT COUNT(*) c FROM bookings WHERE barber_id=? AND date=? AND status!='cancelled'`).get(id, d).c });
-  }
-  const forfeited = !!db.prepare(`SELECT 1 FROM forfeits WHERE barber_id=? AND month=?`).get(id, month);
+async function portal(id, date) {
+  const [p] = await rpc('barber_portal', { p_barber: id });
+  const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${id}`, date: `eq.${date}`, select: 'spot_id' } });
+  const spots = await sb('GET', 'spots', { query: { select: 'id,name', order: 'id' } });
+  const taken = await sb('GET', 'spot_claims', { query: { date: `eq.${date}`, select: 'spot_id' } });
+  const avail = await sb('GET', 'availability', { query: { barber_id: `eq.${id}`, date: `eq.${date}`, select: 'slot_start,is_free' } });
+  const booked = new Set((await sb('GET', 'orders', { query: { barber_id: `eq.${id}`, date: `eq.${date}`, status: 'neq.cancelled', select: 'slot_start' } }))
+    .map((o) => hourOf(o.slot_start)));
+  const open = new Set(avail.filter((a) => a.is_free).map((a) => hourOf(a.slot_start)));
+  const week = await sb('GET', 'orders', { query: { barber_id: `eq.${id}`, and: `(date.gte.${addDays(date, -6)},date.lte.${date})`, status: 'neq.cancelled', select: 'date' } });
+  const ordersPerDay = Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(date, i - 6);
+    return { date: d, orders: week.filter((o) => o.date === d).length };
+  });
+  const tier = TIERS[p.tier - 1];
   return {
-    payout: balance(db, id),
-    tier: { number: tierIdx + 1, haircutRate: TIERS[tierIdx][1] },
-    tiers: TIERS.map(([max, rate], i) => ({ number: i + 1, from: i ? TIERS[i - 1][0] + 1 : 1, to: max === Infinity ? null : max, rate })),
-    ordersThisMonth: orders,
-    allowance: { amount: ALLOWANCE, needed: Math.max(0, ALLOWANCE_MIN - orders), forfeited },
-    ordersPerDay: perDay,
-    spots: db.prepare(`SELECT s.id, s.name, c.barber_id = ? AS mine, c.barber_id IS NOT NULL AS taken FROM spots s
-      LEFT JOIN claims c ON c.spot_id=s.id AND c.date=?`).all(id, date).map((s) => ({ id: s.id, name: s.name, mine: !!s.mine, taken: !!s.taken })),
+    payout: rm(p.balance_sen),
+    tier: { number: tier.number, haircutRate: tier.rate },
+    tiers: TIERS,
+    ordersThisMonth: p.month_cuts,
+    allowance: { amount: ALLOWANCE_RM, needed: Math.max(0, ALLOWANCE_CUTS - p.month_cuts), onTrack: p.allowance_on_track },
+    nextPayout: p.next_payout,
+    ordersPerDay,
+    spots: spots.map((s) => ({ id: s.id, name: s.name, mine: claim?.spot_id === s.id, taken: taken.some((t) => t.spot_id === s.id) })),
     claimedSpot: claim ? claim.spot_id : null,
     hours: Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => {
       const h = FIRST_HOUR + i;
-      return { hour: h, status: booked.has(h) ? 'booked' : off.has(h) ? 'off' : 'open' };
+      return { hour: h, status: booked.has(h) ? 'booked' : open.has(h) ? 'open' : 'off' };
     }),
   };
 }
 
-// Regular bi-weekly run: pays every balance, plus last month's RM25 allowance where earned and not forfeited.
-function payoutRun(db) {
-  const lastMonth = addDays(today().slice(0, 7) + '-01', -1).slice(0, 7);
-  return db.prepare(`SELECT id FROM barbers`).all().map(({ id }) => {
-    let amount = payOut(db, id, false);
-    const earned = ordersIn(db, id, lastMonth) >= ALLOWANCE_MIN;
-    const blocked = db.prepare(`SELECT 1 FROM forfeits WHERE barber_id=? AND month=? UNION SELECT 1 FROM allowances_paid WHERE barber_id=? AND month=?`).get(id, lastMonth, id, lastMonth);
-    if (earned && !blocked) {
-      db.prepare(`INSERT INTO allowances_paid VALUES (?,?)`).run(id, lastMonth);
-      db.prepare(`INSERT INTO payouts (barber_id, amount, instant, created) VALUES (?,?,0,?)`).run(id, ALLOWANCE, new Date().toISOString());
-      amount = money(amount + ALLOWANCE);
-    }
-    return { barberId: id, amount };
-  });
-}
-
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
-const need = (cond, status, msg) => { if (!cond) throw new HttpError(status, msg); };
-const validDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
-const validHour = (h) => Number.isInteger(h) && h >= FIRST_HOUR && h <= LAST_HOUR;
-
-// The app's static files, read once at startup (no path joins at request time, so no traversal).
+// The UI's static files, read once at startup (no path joins at request time, so no traversal).
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const PUBLIC = path.join(__dirname, 'public');
 const files = Object.fromEntries((fs.existsSync(PUBLIC) ? fs.readdirSync(PUBLIC) : [])
@@ -126,89 +89,110 @@ const files = Object.fromEntries((fs.existsSync(PUBLIC) ? fs.readdirSync(PUBLIC)
 files['/'] = files['/index.html'];
 files['/admin'] = files['/admin.html'];
 
-function createApp(db, adminKey) {
-  const fails = new Map(); // shortcut: in-memory login limit, resets on restart; fine for one server
+function createApp(adminKey) {
+  const fails = new Map(); // in-memory login limit, resets on restart
   const routes = {
-    'POST /login': ({ body, ip }) => {
+    'POST /login': async ({ body, ip }) => {
       const email = String(body.email || '').toLowerCase();
       const key = ip + ' ' + email, now = Date.now();
       const f = fails.get(key);
       need(!f || f.n < 10 || now - f.t > 15 * 60e3, 429, 'Too many tries. Wait 15 minutes and try again');
-      const b = db.prepare(`SELECT * FROM barbers WHERE email=?`).get(email);
-      const ok = b && crypto.timingSafeEqual(Buffer.from(hashPw(String(body.password || ''), b.salt), 'hex'), Buffer.from(b.hash, 'hex'));
-      if (!ok) fails.set(key, { n: f && now - f.t <= 15 * 60e3 ? f.n + 1 : 1, t: now });
-      need(ok, 401, 'Wrong email or password');
+      const [b] = await sb('GET', 'barbers', { query: { email: `eq.${email}`, select: 'id,name,salt,password_hash' } });
+      const ok = !!b?.password_hash && crypto.timingSafeEqual(
+        Buffer.from(hashPw(String(body.password || ''), b.salt), 'hex'), Buffer.from(b.password_hash, 'hex'));
+      if (!ok) {
+        fails.set(key, { n: f && now - f.t <= 15 * 60e3 ? f.n + 1 : 1, t: now });
+        throw new HttpError(401, 'Wrong email or password');
+      }
       fails.delete(key);
       const token = crypto.randomBytes(24).toString('hex');
-      db.prepare(`INSERT INTO sessions VALUES (?,?,?)`).run(token, b.id, now);
+      await sb('POST', 'sessions', { body: { token, barber_id: b.id } });
       return { token, name: b.name };
     },
-    'POST /logout': ({ token }) => { db.prepare(`DELETE FROM sessions WHERE token=?`).run(token); return { ok: true }; },
-    'GET /portal': ({ me, query }) => portal(db, me, query.date || today()),
-    'POST /payout/claim': ({ me }) => {
-      const amount = payOut(db, me, true);
-      need(amount > 0, 409, 'Nothing to claim');
-      return { amount, allowanceForfeited: today().slice(0, 7) };
-    },
-    'POST /spots/claim': ({ me, body }) => {
-      const date = body.date || today();
-      need(validDate(date) && date >= today(), 400, 'Pick today or a later date');
-      need(db.prepare(`SELECT 1 FROM spots WHERE id=?`).get(body.spot), 404, 'No such spot');
-      const mine = db.prepare(`SELECT spot_id FROM claims WHERE barber_id=? AND date=?`).get(me, date);
-      if (mine && mine.spot_id === body.spot) return { spot: body.spot, date };
-      if (mine) need(!db.prepare(`SELECT 1 FROM bookings WHERE barber_id=? AND date=? AND spot_id=? AND status='booked'`).get(me, date, mine.spot_id),
-        409, 'You have bookings at your current spot that day');
-      db.exec('BEGIN');
-      try {
-        db.prepare(`DELETE FROM claims WHERE barber_id=? AND date=?`).run(me, date);
-        db.prepare(`INSERT INTO claims VALUES (?,?,?)`).run(body.spot, date, me); // UNIQUE(spot,date) = first barber wins
-        db.exec('COMMIT');
-      } catch (e) { db.exec('ROLLBACK'); throw /UNIQUE/.test(e.message) ? new HttpError(409, 'Another barber already claimed this spot') : e; }
-      return { spot: body.spot, date };
-    },
-    'POST /spots/release': ({ me, body }) => {
-      const date = body.date || today();
-      need(!db.prepare(`SELECT 1 FROM bookings WHERE barber_id=? AND date=? AND status='booked'`).get(me, date), 409, 'You have bookings that day');
-      db.prepare(`DELETE FROM claims WHERE barber_id=? AND date=?`).run(me, date);
+    'POST /logout': async ({ token }) => {
+      await sb('DELETE', 'sessions', { query: { token: `eq.${token}` } });
       return { ok: true };
     },
-    'PUT /availability': ({ me, body }) => {
+    'GET /portal': ({ me, query }) => portal(me, query.date || today()),
+
+    'POST /spots/claim': async ({ me, body }) => {
+      const date = body.date || today();
+      need(validDate(date) && date >= today(), 400, 'Pick today or a later date');
+      const spot = Number(body.spot);
+      const [s] = await sb('GET', 'spots', { query: { id: `eq.${spot}`, select: 'id' } });
+      need(s, 404, 'No such spot');
+      const [mine] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, select: 'spot_id' } });
+      if (mine && mine.spot_id !== spot) {
+        const [live] = await sb('GET', 'orders', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, status: 'eq.confirmed', select: 'id' } });
+        need(!live, 409, 'You have bookings at your current spot that day');
+      }
+      await sb('POST', 'spot_claims', { query: { on_conflict: 'barber_id,date' }, prefer: 'resolution=merge-duplicates',
+        body: { barber_id: me, date, spot_id: spot } });
+      return { spot, date };
+    },
+    'POST /spots/release': async ({ me, body }) => {
+      const date = body.date || today();
+      const [live] = await sb('GET', 'orders', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, status: 'eq.confirmed', select: 'id' } });
+      need(!live, 409, 'You have bookings that day');
+      await sb('DELETE', 'spot_claims', { query: { barber_id: `eq.${me}`, date: `eq.${date}` } });
+      return { ok: true };
+    },
+    'PUT /availability': async ({ me, body }) => {
       const date = body.date || today();
       need(validDate(date) && validHour(body.hour) && typeof body.open === 'boolean', 400, 'Send date, hour (8-23) and open (true/false)');
-      need(!db.prepare(`SELECT 1 FROM bookings WHERE barber_id=? AND date=? AND hour=? AND status='booked'`).get(me, date, body.hour), 409, 'That hour is booked');
-      db.prepare(body.open ? `DELETE FROM off_hours WHERE barber_id=? AND date=? AND hour=?` : `INSERT OR IGNORE INTO off_hours VALUES (?,?,?)`).run(me, date, body.hour);
+      const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, select: 'spot_id' } });
+      need(claim, 409, 'Claim a spot first');
+      const [taken] = await sb('GET', 'orders', { query: { barber_id: `eq.${me}`, date: `eq.${date}`, slot_start: `eq.${hourText(body.hour)}`, status: 'neq.cancelled', select: 'id' } });
+      need(!taken, 409, 'That hour is booked');
+      await sb('POST', 'availability', { query: { on_conflict: 'barber_id,date,slot_start' }, prefer: 'resolution=merge-duplicates',
+        body: { barber_id: me, spot_id: claim.spot_id, date, slot_start: hourText(body.hour), is_free: body.open } });
       return { hour: body.hour, open: body.open };
     },
 
-    // Admin: bookings still come in through the Telegram group, so Doba staff enter them.
-    'POST /admin/barbers': ({ body }) => {
+    // Admin: bookings come from the Telegram group, so staff can also enter them here.
+    'POST /admin/barbers': async ({ body }) => {
       need(/^\S+@\S+$/.test(body.email || '') && String(body.password || '').length >= 8 && body.name, 400, 'Send email, name and a password of 8+ characters');
       const salt = crypto.randomBytes(16).toString('hex');
-      try {
-        return { id: db.prepare(`INSERT INTO barbers (email,name,salt,hash,phone,bank) VALUES (?,?,?,?,?,?)`)
-          .run(body.email.toLowerCase(), String(body.name), salt, hashPw(body.password, salt), String(body.phone || ''), String(body.bank || '')).lastInsertRowid };
-      } catch (e) { throw /UNIQUE/.test(e.message) ? new HttpError(409, 'Email already registered') : e; }
+      const [b] = await sb('POST', 'barbers', { prefer: 'return=representation', body: {
+        email: body.email.toLowerCase(), name: String(body.name), salt, password_hash: hashPw(body.password, salt),
+        phone: String(body.phone || ''), bank: String(body.bank || '') } });
+      return { id: b.id };
     },
-    'GET /admin/barbers': () => db.prepare(`SELECT id, name, email, phone, bank FROM barbers ORDER BY name`).all(),
-    'GET /admin/bookings': ({ query }) => db.prepare(`SELECT b.id, b.barber_id barberId, r.name barber, s.name spot, b.date, b.hour, b.service, b.status
-      FROM bookings b JOIN barbers r ON r.id=b.barber_id JOIN spots s ON s.id=b.spot_id WHERE b.date=? ORDER BY b.hour, r.name`).all(query.date || today()),
-    'POST /admin/bookings': ({ body }) => {
-      const { barberId, date, hour, service } = body;
-      need(validDate(date) && validHour(hour) && ['haircut', 'beard', 'wash'].includes(service), 400, 'Send barberId, date, hour (8-23), service');
-      const claim = db.prepare(`SELECT spot_id FROM claims WHERE barber_id=? AND date=?`).get(barberId, date);
+    'GET /admin/barbers': () => sb('GET', 'barbers', { query: { select: 'id,name,email,phone,bank', order: 'name' } }),
+    'GET /admin/bookings': async ({ query }) => {
+      const rows = await sb('GET', 'orders', { query: { date: `eq.${query.date || today()}`, order: 'slot_start',
+        select: 'id,barber_id,date,slot_start,status,customer_name,barbers(name),spots(name)' } });
+      return rows.map((o) => ({ id: o.id, barberId: o.barber_id, barber: o.barbers?.name, spot: o.spots?.name,
+        date: o.date, hour: hourOf(o.slot_start), status: o.status, customerName: o.customer_name }));
+    },
+    'POST /admin/bookings': async ({ body }) => {
+      const { barberId, date, hour, customerName, customerPhone } = body;
+      need(validDate(date) && validHour(hour) && customerName && customerPhone, 400, 'Send barberId, date, hour (8-23), customerName, customerPhone');
+      const [claim] = await sb('GET', 'spot_claims', { query: { barber_id: `eq.${barberId}`, date: `eq.${date}`, select: 'spot_id' } });
       need(claim, 409, 'Barber has not claimed a spot that day');
-      need(!db.prepare(`SELECT 1 FROM off_hours WHERE barber_id=? AND date=? AND hour=?`).get(barberId, date, hour), 409, 'Barber is off that hour');
-      try {
-        return { id: db.prepare(`INSERT INTO bookings (barber_id,spot_id,date,hour,service) VALUES (?,?,?,?,?)`).run(barberId, claim.spot_id, date, hour, service).lastInsertRowid };
-      } catch (e) { throw /UNIQUE/.test(e.message) ? new HttpError(409, 'That service is already booked at that hour') : e; }
+      const result = await rpc('book_order', { p_barber: barberId, p_spot: claim.spot_id, p_date: date,
+        p_start: hourText(hour), p_end: hourText(hour + 1), p_name: String(customerName), p_phone: String(customerPhone), p_msg_id: null });
+      need(result === 'confirmed', 409, 'That hour is taken or the barber has not marked it free');
+      return { result };
     },
-    'POST /admin/bookings/status': ({ body }) => {
-      need(['done', 'cancelled'].includes(body.status), 400, 'status must be done or cancelled');
-      const r = db.prepare(`UPDATE bookings SET status=? WHERE id=? AND status='booked'`).run(body.status, body.id);
-      need(r.changes === 1, 409, 'Booking not found or already closed');
-      return { id: body.id, status: body.status };
+    'POST /admin/bookings/status': async ({ body }) => {
+      need(['complete', 'no_show', 'cancelled'].includes(body.status), 400, 'status must be complete, no_show or cancelled');
+      const result = await rpc('set_order_status', { p_order_id: body.id, p_status: body.status });
+      return { id: body.id, status: result };
     },
-    'POST /admin/payouts/run': () => ({ paid: payoutRun(db) }),
+    'GET /admin/payouts': async ({ query }) => {
+      const rows = await sb('GET', 'payouts', { query: { status: `eq.${query.status || 'pending_approval'}`, order: 'id',
+        select: 'id,barber_id,amount_sen,allowance_paid_sen,cycle_date,status,barbers(name)' } });
+      return rows.map((p) => ({ id: p.id, barberId: p.barber_id, barber: p.barbers?.name, amount: rm(p.amount_sen),
+        allowance: rm(p.allowance_paid_sen), cycleDate: p.cycle_date, status: p.status }));
+    },
+    'POST /admin/payouts/run': async ({ body }) => ({ created: await rpc('run_payout_cycle', { p_run_date: body.date || null }) }),
+    'POST /admin/payouts/approve': async ({ body }) => {
+      need(['approved', 'paid'].includes(body.status), 400, 'status must be approved or paid');
+      const [p] = await sb('PATCH', 'payouts', { query: { id: `eq.${body.id}` }, prefer: 'return=representation', body: { status: body.status } });
+      need(p, 404, 'No such payout');
+      return { id: p.id, status: p.status };
+    },
   };
 
   return http.createServer(async (req, res) => {
@@ -235,8 +219,8 @@ function createApp(db, adminKey) {
         const key = String(req.headers['x-admin-key'] || '');
         need(adminKey && key.length === adminKey.length && crypto.timingSafeEqual(Buffer.from(key), Buffer.from(adminKey)), 403, 'Admin only');
       } else if (url.pathname !== '/login') {
-        const s = db.prepare(`SELECT barber_id FROM sessions WHERE token=? AND created > ?`).get(token, Date.now() - SESSION_DAYS * 864e5);
-        need(s, 401, 'Log in first');
+        const [s] = await sb('GET', 'sessions', { query: { token: `eq.${token}`, select: 'barber_id,created_at' } });
+        need(s && Date.parse(s.created_at) > Date.now() - SESSION_DAYS * 864e5, 401, 'Log in first');
         me = s.barber_id;
       }
       send(200, await handler({ body, me, token, ip: req.socket.remoteAddress, query: Object.fromEntries(url.searchParams) }));
@@ -247,10 +231,11 @@ function createApp(db, adminKey) {
   });
 }
 
-module.exports = { openDb, createApp, payoutRun, today };
+module.exports = { createApp, TIERS, hashPw, validDate, validHour };
 
 if (require.main === module) {
   if (!process.env.ADMIN_KEY) console.warn('ADMIN_KEY not set: admin routes are disabled');
+  if (!SB_URL || !SB_KEY) console.warn('SUPABASE_URL or SUPABASE_SERVICE_KEY not set: the API cannot reach the database');
   const port = Number(process.env.PORT) || 3000;
-  createApp(openDb(process.env.DB_PATH || 'doba.db'), process.env.ADMIN_KEY).listen(port, () => console.log(`Doba API on :${port}`));
+  createApp(process.env.ADMIN_KEY).listen(port, () => console.log(`Doba API on :${port}`));
 }
